@@ -1,9 +1,11 @@
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { format, getDaysInMonth, startOfMonth, endOfMonth, isSunday, isAfter, isBefore, setHours, setMinutes } from 'date-fns';
-import { X, Calendar as CalIcon, User, Coffee, Clock, CalendarX, LogIn, LogOut, CheckCircle2 } from 'lucide-react';
+import { format, getDaysInMonth, isSunday, isAfter, isBefore, setHours, setMinutes } from 'date-fns';
+import { X, Calendar as CalIcon, User, Coffee, Clock, CalendarX, LogIn, LogOut, CheckCircle2, Download } from 'lucide-react';
 import { api } from '@/shared/api/client';
 import { cn } from '@/shared/utils/cn';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 const MODES = [
   { id: 'daily', label: 'Daily' },
@@ -21,7 +23,7 @@ const formatIST = (dateStr: string) => {
 export default function AttendancePage() {
   const [mode, setMode] = useState('daily');
   const [dateStr, setDateStr] = useState(new Date().toISOString().split('T')[0]);
-  const [selectedUser, setSelectedUser] = useState<{ id: string; name: string; date: string } | null>(null);
+  const [selectedUser, setSelectedUser] = useState<any | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['attendance', mode, dateStr],
@@ -31,17 +33,6 @@ export default function AttendancePage() {
     },
   });
 
-  const { data: userLogs, isLoading: loadingLogs } = useQuery({
-    queryKey: ['attendance-user', selectedUser?.id, selectedUser?.date],
-    queryFn: async () => {
-      if (!selectedUser) return null;
-      const res = await api.get(`/attendance/user/${selectedUser.id}`, { params: { date: selectedUser.date } });
-      return res.data.data;
-    },
-    enabled: !!selectedUser,
-  });
-
-  // Calculate Working Days in Month
   const workingDaysInMonth = useMemo(() => {
     if (mode !== 'monthly') return 0;
     const target = new Date(dateStr);
@@ -62,23 +53,106 @@ export default function AttendancePage() {
       let absentDays = workingDaysInMonth - (row.daysPresent || 0);
       if (absentDays < 0) absentDays = 0;
 
-      row.allSessions.forEach((s: any) => {
+      row.allSessions?.forEach((s: any) => {
         const checkInDate = new Date(s.checkIn);
-        // Late if after 10:00 AM
-        const lateThreshold = setMinutes(setHours(checkInDate, 10), 0);
-        if (isAfter(checkInDate, lateThreshold)) lateLogins++;
+        if (isAfter(checkInDate, setMinutes(setHours(checkInDate, 10), 0))) lateLogins++;
 
         if (s.checkOut) {
           const checkOutDate = new Date(s.checkOut);
-          // Early if before 06:30 PM
-          const earlyThreshold = setMinutes(setHours(checkOutDate, 18), 30);
-          if (isBefore(checkOutDate, earlyThreshold)) earlyLogouts++;
+          if (isBefore(checkOutDate, setMinutes(setHours(checkOutDate, 18), 30))) earlyLogouts++;
         }
       });
 
       return { ...row, lateLogins, earlyLogouts, absentDays };
     });
   }, [data, mode, workingDaysInMonth]);
+
+  const generateMonthlyBreakdown = (userRow: any) => {
+    if (!userRow) return [];
+    const targetDate = new Date(dateStr);
+    const daysInMonth = getDaysInMonth(targetDate);
+    const breakdown = [];
+
+    for (let i = 1; i <= daysInMonth; i++) {
+      const d = new Date(targetDate.getFullYear(), targetDate.getMonth(), i);
+      const dateString = d.toISOString().split('T')[0];
+      
+      if (isSunday(d)) {
+        breakdown.push({ date: d, status: 'HOLIDAY', log: null });
+        continue;
+      }
+
+      const daySessions = userRow.allSessions?.filter((s: any) => 
+        new Date(s.checkIn).toISOString().split('T')[0] === dateString
+      );
+
+      if (!daySessions || daySessions.length === 0) {
+        breakdown.push({ date: d, status: 'ABSENT', log: null });
+      } else {
+        let totalBreakMinutes = 0;
+        const breaks: string[] = [];
+        daySessions.sort((a: any, b: any) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime());
+        
+        for (let j = 0; j < daySessions.length - 1; j++) {
+          const current = daySessions[j];
+          const next = daySessions[j+1];
+          if (current.checkOut && next.checkIn) {
+            const gapMinutes = (new Date(next.checkIn).getTime() - new Date(current.checkOut).getTime()) / (1000 * 60);
+            if (gapMinutes > 20) {
+              breaks.push(`${formatIST(current.checkOut)} - ${formatIST(next.checkIn)}`);
+              totalBreakMinutes += gapMinutes;
+            }
+          }
+        }
+
+        const firstLogin = daySessions[0].checkIn;
+        const isLate = isAfter(new Date(firstLogin), setMinutes(setHours(new Date(firstLogin), 10), 0));
+        
+        const closedSessions = daySessions.filter((s:any) => s.checkOut);
+        const lastLogout = closedSessions.length > 0 ? closedSessions[closedSessions.length - 1].checkOut : null;
+        const isEarly = lastLogout ? isBefore(new Date(lastLogout), setMinutes(setHours(new Date(lastLogout), 18), 30)) : false;
+
+        breakdown.push({ 
+          date: d, 
+          status: 'PRESENT', 
+          log: { firstLogin, lastLogout, isLate, isEarly, breaks, totalBreak: totalBreakMinutes / 60, totalHours: daySessions.reduce((sum: number, s:any) => sum + (s.totalHours || 0), 0) } 
+        });
+      }
+    }
+    return breakdown;
+  };
+
+  const downloadPDF = () => {
+    if (!selectedUser) return;
+    const breakdown = generateMonthlyBreakdown(selectedUser);
+    const doc = new jsPDF();
+
+    doc.setFontSize(18);
+    doc.text(`Attendance Report - ${selectedUser.user?.name}`, 14, 22);
+    doc.setFontSize(11);
+    doc.setTextColor(100);
+    doc.text(`Month: ${format(new Date(dateStr), 'MMMM yyyy')}`, 14, 30);
+
+    const tableData = breakdown.map(row => [
+      format(row.date, 'dd MMM'),
+      row.status === 'HOLIDAY' ? 'Sunday (Holiday)' : row.status === 'ABSENT' ? 'Absent' : 'Present',
+      row.log ? formatIST(row.log.firstLogin) + (row.log.isLate ? ' (Late)' : '') : '—',
+      row.log && row.log.lastLogout ? formatIST(row.log.lastLogout) + (row.log.isEarly ? ' (Early)' : '') : row.log ? 'Active' : '—',
+      row.log ? (row.log.breaks.length > 0 ? row.log.breaks.join(', ') : '—') : '—',
+      row.log ? `${row.log.totalHours.toFixed(1)}h` : '—'
+    ]);
+
+    autoTable(doc, {
+      startY: 40,
+      head: [['Date', 'Status', 'First Login', 'Last Logout', 'Breaks', 'Total Hours']],
+      body: tableData,
+      theme: 'grid',
+      styles: { fontSize: 9, cellPadding: 3 },
+      headStyles: { fillColor: [220, 38, 38] },
+    });
+
+    doc.save(`${selectedUser.user?.name}_Attendance_${format(new Date(dateStr), 'MMM_yyyy')}.pdf`);
+  };
 
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
@@ -212,10 +286,10 @@ export default function AttendancePage() {
                         <td className="px-5 py-3 text-brand font-medium align-top">{row.totalHours} hrs</td>
                         <td className="px-5 py-3 align-top text-right">
                           <button 
-                            onClick={() => setSelectedUser({ id: row.userId, name: row.user?.name, date: dateStr })}
+                            onClick={() => setSelectedUser(row)}
                             className="text-[12px] font-medium text-brand hover:underline inline-flex items-center gap-1"
                           >
-                            View Month <Clock className="w-3.5 h-3.5" />
+                            View Full Report <Clock className="w-3.5 h-3.5" />
                           </button>
                         </td>
                       </>
@@ -233,102 +307,100 @@ export default function AttendancePage() {
         )}
       </div>
 
-      {/* DETAILED MODAL FOR MONTHLY VIEW */}
       {selectedUser && (
-        <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4" onClick={() => setSelectedUser(null)}>
+        <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4" onClick={() => setSelectedUser(null)}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-ink-border flex items-center justify-between bg-ink-bg/50">
               <div>
-                <h3 className="text-[16px] font-bold text-ink flex items-center gap-2">
-                  <User className="w-4 h-4 text-brand" /> {selectedUser.name} — Monthly Breakdown
+                <h3 className="text-[18px] font-bold text-ink flex items-center gap-2">
+                  <User className="w-5 h-5 text-brand" /> {selectedUser.user?.name} — Monthly Report
                 </h3>
-                <p className="text-[12px] text-ink-muted mt-0.5">{format(new Date(selectedUser.date), 'MMMM yyyy')}</p>
+                <p className="text-[13px] text-ink-muted mt-0.5">{format(new Date(dateStr), 'MMMM yyyy')}</p>
               </div>
-              <button onClick={() => setSelectedUser(null)} className="p-1.5 hover:bg-white rounded-md text-ink-muted transition-colors">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-3">
+                <button onClick={downloadPDF} className="flex items-center gap-2 px-4 py-2 bg-brand text-white text-[13px] font-medium rounded-md hover:bg-brand-hover transition-colors">
+                  <Download className="w-4 h-4" /> Download PDF
+                </button>
+                <button onClick={() => setSelectedUser(null)} className="p-2 hover:bg-white rounded-md text-ink-muted transition-colors border border-transparent hover:border-ink-border">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
-            <div className="p-5 overflow-y-auto">
-              {loadingLogs && <p className="text-center text-sm text-ink-muted py-8">Loading details...</p>}
-              
-              {!loadingLogs && (
-                <table className="w-full text-sm min-w-[600px]">
-                  <thead className="bg-gray-50 border-b border-ink-border">
-                    <tr className="text-left text-[11px] uppercase tracking-wider text-ink-muted font-semibold">
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">First Login</th>
-                      <th className="px-4 py-3">Last Logout</th>
-                      <th className="px-4 py-3">Hours</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-ink-border">
-                    {/* Generate all days in the month and match with logs */}
-                    {Array.from({ length: getDaysInMonth(new Date(selectedUser.date)) }).map((_, i) => {
-                      const d = new Date(selectedUser.date);
-                      d.setDate(i + 1);
-                      const dateString = d.toISOString().split('T')[0];
+            <div className="p-0 overflow-y-auto">
+              <table className="w-full text-sm min-w-[800px]">
+                <thead className="bg-gray-50 border-b border-ink-border sticky top-0 z-10">
+                  <tr className="text-left text-[11px] uppercase tracking-wider text-ink-muted font-semibold">
+                    <th className="px-5 py-3">Date</th>
+                    <th className="px-5 py-3">Status</th>
+                    <th className="px-5 py-3">First Login</th>
+                    <th className="px-5 py-3">Last Logout</th>
+                    <th className="px-5 py-3">Break Times</th>
+                    <th className="px-5 py-3">Hours</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ink-border">
+                  {generateMonthlyBreakdown(selectedUser).map((row: any, idx: number) => (
+                    <tr key={idx} className={cn("hover:bg-gray-50 transition-colors", row.status === 'HOLIDAY' ? 'bg-gray-50/50' : '')}>
+                      <td className="px-5 py-3 text-ink font-medium">{format(row.date, 'dd MMM')}</td>
                       
-                      if (isSunday(d)) {
-                        return (
-                          <tr key={dateString} className="bg-gray-50/50">
-                            <td className="px-4 py-2.5 text-ink-muted">{format(d, 'dd MMM')}</td>
-                            <td className="px-4 py-2.5 text-ink-muted text-xs italic">Sunday (Holiday)</td>
-                            <td className="px-4 py-2.5">—</td>
-                            <td className="px-4 py-2.5">—</td>
-                            <td className="px-4 py-2.5">—</td>
-                          </tr>
-                        );
-                      }
+                      <td className="px-5 py-3">
+                        {row.status === 'HOLIDAY' ? (
+                          <span className="text-[12px] text-gray-500 italic">Sunday (Holiday)</span>
+                        ) : row.status === 'ABSENT' ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-100">
+                            <CalendarX className="w-3 h-3" /> Absent
+                          </span>
+                        ) : (
+                          <div className="flex gap-1 flex-wrap">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700 bg-green-50 px-2 py-0.5 rounded border border-green-100">
+                              <CheckCircle2 className="w-3 h-3" /> Present
+                            </span>
+                            {row.log.isLate && <span className="text-[10px] text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded font-bold" title="Logged in after 10:00 AM">LATE</span>}
+                            {row.log.isEarly && <span className="text-[10px] text-orange-700 bg-orange-100 px-1.5 py-0.5 rounded font-bold" title="Logged out before 6:30 PM">EARLY</span>}
+                          </div>
+                        )}
+                      </td>
 
-                      const dayLog = userLogs?.find((l: any) => new Date(l.checkIn).toISOString().split('T')[0] === dateString);
+                      <td className="px-5 py-3">
+                        {row.log ? (
+                          <span className="text-green-600 font-medium flex items-center gap-1">
+                            <LogIn className="w-3.5 h-3.5"/> {formatIST(row.log.firstLogin)}
+                          </span>
+                        ) : '—'}
+                      </td>
 
-                      if (!dayLog) {
-                        return (
-                          <tr key={dateString}>
-                            <td className="px-4 py-2.5 text-ink">{format(d, 'dd MMM')}</td>
-                            <td className="px-4 py-2.5">
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-100">
-                                <CalendarX className="w-3 h-3" /> Absent
+                      <td className="px-5 py-3">
+                        {row.log ? (
+                          row.log.lastLogout ? (
+                            <span className="text-red-500 font-medium flex items-center gap-1">
+                              <LogOut className="w-3.5 h-3.5"/> {formatIST(row.log.lastLogout)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] bg-green-50 text-green-700 border border-green-200 px-2 py-0.5 rounded font-medium">Active</span>
+                          )
+                        ) : '—'}
+                      </td>
+
+                      <td className="px-5 py-3">
+                        {row.log && row.log.breaks.length > 0 ? (
+                          <div className="flex flex-col gap-1">
+                            {row.log.breaks.map((b: string, i: number) => (
+                              <span key={i} className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 w-fit">
+                                {b}
                               </span>
-                            </td>
-                            <td className="px-4 py-2.5">—</td>
-                            <td className="px-4 py-2.5">—</td>
-                            <td className="px-4 py-2.5">—</td>
-                          </tr>
-                        );
-                      }
+                            ))}
+                          </div>
+                        ) : '—'}
+                      </td>
 
-                      // Determine Late/Early
-                      const checkInDate = new Date(dayLog.checkIn);
-                      const isLate = isAfter(checkInDate, setMinutes(setHours(checkInDate, 10), 0));
-                      const checkOutDate = dayLog.checkOut ? new Date(dayLog.checkOut) : null;
-                      const isEarly = checkOutDate ? isBefore(checkOutDate, setMinutes(setHours(checkOutDate, 18), 30)) : false;
-
-                      return (
-                        <tr key={dateString} className="hover:bg-gray-50">
-                          <td className="px-4 py-2.5 text-ink font-medium">{format(d, 'dd MMM')}</td>
-                          <td className="px-4 py-2.5">
-                            <div className="flex gap-1 flex-wrap">
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700 bg-green-50 px-2 py-0.5 rounded border border-green-100">
-                                <CheckCircle2 className="w-3 h-3" /> Present
-                              </span>
-                              {isLate && <span className="text-[10px] text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded font-bold">LATE</span>}
-                              {isEarly && <span className="text-[10px] text-orange-700 bg-orange-100 px-1.5 py-0.5 rounded font-bold">EARLY</span>}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5 text-green-600 font-medium flex items-center gap-1"><LogIn className="w-3.5 h-3.5"/> {formatIST(dayLog.checkIn)}</td>
-                          <td className="px-4 py-2.5 text-red-500 font-medium">
-                            {dayLog.checkOut ? <span className="flex items-center gap-1"><LogOut className="w-3.5 h-3.5"/> {formatIST(dayLog.checkOut)}</span> : <span className="text-[11px] bg-gray-100 text-gray-500 px-2 rounded-full py-0.5">Active</span>}
-                          </td>
-                          <td className="px-4 py-2.5 text-brand font-medium">{dayLog.totalHours ? `${dayLog.totalHours.toFixed(1)}h` : '—'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
+                      <td className="px-5 py-3 text-brand font-medium">
+                        {row.log ? `${row.log.totalHours.toFixed(1)}h` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
