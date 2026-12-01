@@ -55,8 +55,10 @@ export default function AttendancePage() {
       if (absentDays < 0) absentDays = 0;
 
       const dailyGroups: Record<string, any[]> = {};
+      
+      // 👇 FIXED: Using format() instead of toISOString() 👇
       row.allSessions?.forEach((s: any) => {
-        const d = new Date(s.checkIn).toISOString().split('T')[0];
+        const d = format(new Date(s.checkIn), 'yyyy-MM-dd');
         if (!dailyGroups[d]) dailyGroups[d] = [];
         dailyGroups[d].push(s);
       });
@@ -85,15 +87,17 @@ export default function AttendancePage() {
 
     for (let i = 1; i <= daysInMonth; i++) {
       const d = new Date(targetDate.getFullYear(), targetDate.getMonth(), i);
-      const dateString = d.toISOString().split('T')[0];
+      // 👇 FIXED: Using format() so it respects local timezone 👇
+      const dateString = format(d, 'yyyy-MM-dd'); 
       
       if (isSunday(d)) {
         breakdown.push({ date: d, status: 'HOLIDAY', log: null });
         continue;
       }
 
+      // 👇 FIXED: Using format() to match the session date 👇
       const daySessions = userRow.allSessions?.filter((s: any) => 
-        new Date(s.checkIn).toISOString().split('T')[0] === dateString
+        format(new Date(s.checkIn), 'yyyy-MM-dd') === dateString
       );
 
       if (!daySessions || daySessions.length === 0) {
