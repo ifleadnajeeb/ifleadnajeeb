@@ -1,4 +1,4 @@
- import { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format, getDaysInMonth, isSunday, isAfter, isBefore, setHours, setMinutes } from 'date-fns';
 import { X, Calendar as CalIcon, User, Coffee, Clock, CalendarX, LogIn, LogOut, CheckCircle2, Download, FileText } from 'lucide-react';
@@ -77,7 +77,6 @@ export default function AttendancePage() {
     });
   }, [data, mode, workingDaysInMonth]);
 
-  // 👇 FIXED: Added an optional override parameter so we can force 'all' for the full download 👇
   const generateMonthlyBreakdown = (userRow: any, filterOverride?: 'all' | 'late' | 'early' | 'absent') => {
     if (!userRow) return [];
     const targetDate = new Date(dateStr);
@@ -144,16 +143,35 @@ export default function AttendancePage() {
     return breakdown;
   };
 
-  const downloadPDF = () => {
-    if (!selectedUser) return;
-    const breakdown = generateMonthlyBreakdown(selectedUser);
+  // 👇 NEW: Generic function to download PDF for a specific user 👇
+  const downloadUserPDF = (userRow: any, filter: 'all' | 'late' | 'early' | 'absent' = 'all') => {
+    if (!userRow) return;
+    const breakdown = generateMonthlyBreakdown(userRow, filter);
     const doc = new jsPDF();
 
-    doc.setFontSize(18);
-    doc.text(`Attendance Report - ${selectedUser.user?.name}`, 14, 22);
-    doc.setFontSize(11);
+    doc.setFontSize(20);
+    doc.setTextColor(220, 38, 38); // Brand Red
+    doc.text(`Attendance Report`, 14, 22);
+    
+    doc.setFontSize(14);
+    doc.setTextColor(0);
+    doc.text(`${userRow.user?.name} (${userRow.user?.role?.name || userRow.user?.role})`, 14, 32);
+    
+    doc.setFontSize(10);
     doc.setTextColor(100);
-    doc.text(`Month: ${format(new Date(dateStr), 'MMMM yyyy')} | Filter: ${modalFilter.toUpperCase()}`, 14, 30);
+    doc.text(`Month: ${format(new Date(dateStr), 'MMMM yyyy')}`, 14, 38);
+    doc.text(`Filter: ${filter.toUpperCase()}`, 14, 44);
+    
+    // Add Summary Stats Box
+    doc.setDrawColor(200);
+    doc.setFillColor(250, 250, 250);
+    doc.rect(14, 50, 182, 15, 'FD');
+    doc.setTextColor(0);
+    doc.setFontSize(10);
+    doc.text(`Days Present: ${userRow.daysPresent} / ${workingDaysInMonth}`, 18, 60);
+    doc.text(`Absent: ${userRow.absentDays}`, 75, 60);
+    doc.text(`Late Logins: ${userRow.lateLogins}`, 120, 60);
+    doc.text(`Early Logouts: ${userRow.earlyLogouts}`, 160, 60);
 
     const tableData = breakdown.map(row => [
       format(row.date, 'dd MMM'),
@@ -165,26 +183,29 @@ export default function AttendancePage() {
     ]);
 
     autoTable(doc, {
-      startY: 40,
+      startY: 70,
       head: [['Date', 'Status', 'First Login', 'Last Logout', 'Breaks', 'Total Hours']],
       body: tableData,
       theme: 'grid',
       styles: { fontSize: 9, cellPadding: 3 },
       headStyles: { fillColor: [220, 38, 38] },
+      didDrawPage: (data: any) => {
+        const str = 'Page ' + doc.getNumberOfPages();
+        doc.setFontSize(8);
+        doc.text(str, data.settings.margin.left, doc.internal.pageSize.height - 10);
+      }
     });
 
-    doc.save(`${selectedUser.user?.name}_Attendance_${modalFilter}.pdf`);
+    doc.save(`${userRow.user?.name}_Attendance_${filter}_${format(new Date(dateStr), 'MMM_yyyy')}.pdf`);
   };
 
-  // 👇 NEW: Function to download the full report for all employees 👇
   const downloadAllPDF = () => {
     if (!processedMonthlyData || processedMonthlyData.length === 0) return;
     const doc = new jsPDF();
     let currentY = 20;
 
-    // Title Page
     doc.setFontSize(22);
-    doc.setTextColor(220, 38, 38); // Brand Red
+    doc.setTextColor(220, 38, 38);
     doc.text(`Full Attendance Report`, 14, currentY);
     currentY += 10;
     doc.setFontSize(14);
@@ -193,26 +214,21 @@ export default function AttendancePage() {
     doc.text(`Total Employees: ${processedMonthlyData.length}`, 14, currentY + 8);
     currentY += 20;
 
-    // Loop through every user
     processedMonthlyData.forEach((userRow: any, index: number) => {
-      // Force filter to 'all' for the master report
       const breakdown = generateMonthlyBreakdown(userRow, 'all');
       
-      // If we are running out of space on the page, add a new page
       if (currentY > 240) {
         doc.addPage();
         currentY = 20;
       }
 
-      // User Header
       doc.setFontSize(14);
       doc.setTextColor(0);
       doc.text(`${index + 1}. ${userRow.user?.name} (${userRow.user?.role?.name || userRow.user?.role})`, 14, currentY);
       
-      // User Summary Stats
       doc.setFontSize(10);
       doc.setTextColor(100);
-      doc.text(`Present: ${userRow.daysPresent} / ${workingDaysInMonth} days | Absent: ${userRow.absentDays} | Late: ${userRow.lateLogins} | Early: ${userRow.earlyLogouts}`, 14, currentY + 6);
+      doc.text(`Present: ${userRow.daysPresent} | Absent: ${userRow.absentDays} | Late: ${userRow.lateLogins} | Early: ${userRow.earlyLogouts}`, 14, currentY + 6);
       
       currentY += 10;
 
@@ -225,28 +241,20 @@ export default function AttendancePage() {
         row.log ? `${row.log.totalHours.toFixed(1)}h` : '—'
       ]);
 
-      // Generate table for this specific user
       autoTable(doc, {
         startY: currentY,
         head: [['Date', 'Status', 'First Login', 'Last Logout', 'Breaks', 'Hours']],
         body: tableData,
         theme: 'grid',
         styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: [40, 40, 40] }, // Darker grey for sub-tables
+        headStyles: { fillColor: [40, 40, 40] },
         margin: { left: 14, right: 14 },
-        didDrawPage: (data: any) => {
-          // Footer page numbers
-          const str = 'Page ' + doc.getNumberOfPages();
-          doc.setFontSize(8);
-          doc.text(str, data.settings.margin.left, doc.internal.pageSize.height - 10);
-        }
       });
 
-      // Update Y position to below the table
       currentY = (doc as any).lastAutoTable.finalY + 15;
     });
 
-    doc.save(`Full_Attendance_Report_${format(new Date(dateStr), 'MMM_yyyy')}.pdf`);
+    doc.save(`All_Attendance_${format(new Date(dateStr), 'MMM_yyyy')}.pdf`);
   };
 
   const openModal = (row: any, filter: 'all' | 'late' | 'early' | 'absent') => {
@@ -327,6 +335,7 @@ export default function AttendancePage() {
                       <th className="text-left px-5 py-3">Late Logins</th>
                       <th className="text-left px-5 py-3">Early Logouts</th>
                       <th className="text-left px-5 py-3">Total Hours</th>
+                      <th className="text-right px-5 py-3">Actions</th>
                     </>
                   ) : (
                     <>
@@ -391,6 +400,17 @@ export default function AttendancePage() {
                           </button>
                         </td>
                         <td className="px-5 py-3 text-brand font-medium align-top">{row.totalHours} hrs</td>
+                        
+                        {/* 👇 NEW: Download button directly in the table 👇 */}
+                        <td className="px-5 py-3 align-top text-right">
+                          <button 
+                            onClick={() => downloadUserPDF(row, 'all')}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-gray-50 text-ink text-[12px] font-medium border border-ink-border rounded-md hover:bg-gray-100 transition-colors"
+                            title="Download Full Report"
+                          >
+                            <Download className="w-3.5 h-3.5" /> PDF
+                          </button>
+                        </td>
                       </>
                     ) : (
                       <>
@@ -417,7 +437,7 @@ export default function AttendancePage() {
                 <p className="text-[13px] text-ink-muted mt-0.5">{format(new Date(dateStr), 'MMMM yyyy')}</p>
               </div>
               <div className="flex items-center gap-3">
-                <button onClick={downloadPDF} className="flex items-center gap-2 px-4 py-2 bg-brand text-white text-[13px] font-medium rounded-md hover:bg-brand-hover transition-colors">
+                <button onClick={() => downloadUserPDF(selectedUser, modalFilter)} className="flex items-center gap-2 px-4 py-2 bg-brand text-white text-[13px] font-medium rounded-md hover:bg-brand-hover transition-colors">
                   <Download className="w-4 h-4" /> Download PDF
                 </button>
                 <button onClick={() => setSelectedUser(null)} className="p-2 hover:bg-white rounded-md text-ink-muted transition-colors border border-transparent hover:border-ink-border">
