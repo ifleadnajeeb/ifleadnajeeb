@@ -24,7 +24,6 @@ function pairSessions(logs: any[]) {
     if (log.action === 'auth.login') {
       const open = openLogins[log.userId!];
       if (open) {
-        // Auto-close previous open session at 7 PM IST
         const autoCheckout = new Date(open.checkIn);
         autoCheckout.setUTCHours(13, 30, 0, 0); 
         if (open.checkIn > autoCheckout) autoCheckout.setUTCHours(18, 29, 59, 999);
@@ -54,7 +53,6 @@ function pairSessions(logs: any[]) {
     }
   }
 
-  // Handle remaining active sessions
   const now = new Date();
   for (const [userId, open] of Object.entries(openLogins)) {
     const autoCheckout = new Date(open.checkIn);
@@ -118,54 +116,41 @@ export const attendanceService = {
 
     const sessions = pairSessions(logs);
 
-    if (query.mode === 'daily') {
-      const todaySessions = sessions.filter(s => {
+    // 👇 COMBINED DAILY & MONTHLY LOGIC to return full session details 👇
+    if (query.mode === 'daily' || query.mode === 'monthly') {
+      const relevantSessions = sessions.filter(s => {
         const sEnd = s.checkOut ? s.checkOut.getTime() : end.getTime();
         return s.checkIn.getTime() <= end.getTime() && sEnd >= start.getTime();
       });
 
       const groupedByUser: Record<string, any> = {};
-      for (const session of todaySessions) {
+      for (const session of relevantSessions) {
         if (!groupedByUser[session.userId]) {
           groupedByUser[session.userId] = {
             id: session.userId, userId: session.userId, user: session.user,
-            date: session.checkIn, totalHours: 0, allSessions: []
+            totalHours: 0, allSessions: []
           };
         }
         groupedByUser[session.userId].allSessions.push(session);
+        groupedByUser[session.userId].totalHours += session.totalHours;
       }
       
-      const dailyResult = Object.values(groupedByUser).map((u: any) => {
+      const result = Object.values(groupedByUser).map((u: any) => {
         u.allSessions.sort((a: any, b: any) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime());
         
-        // 👇 FIXED: Strictly only include sessions that STARTED on the requested date 👇
-        const sessionsToday = u.allSessions.filter((s: any) => {
-          const checkInTime = new Date(s.checkIn).getTime();
-          return checkInTime >= start.getTime() && checkInTime <= end.getTime();
-        });
-
-        // If they didn't log in today, firstLogin is null
-        const firstLogin = sessionsToday.length > 0 ? sessionsToday[0].checkIn : null;
-        
-        const closedSessions = sessionsToday.filter((s: any) => s.checkOut);
+        const firstLogin = u.allSessions.length > 0 ? u.allSessions[0].checkIn : null;
+        const closedSessions = u.allSessions.filter((s: any) => s.checkOut);
         const lastLogout = closedSessions.length > 0 ? closedSessions[closedSessions.length - 1].checkOut : null;
+        const hasActiveSession = !u.allSessions[u.allSessions.length - 1].checkOut;
         
-        // Check if their very last session overall is still active
-        const lastOverallSession = u.allSessions[u.allSessions.length - 1];
-        const isActiveNow = !lastOverallSession.checkOut;
-
-        let totalHours = 0;
-        sessionsToday.forEach((s:any) => totalHours += s.totalHours);
-
         const breaks: { start: Date; end: Date }[] = [];
         let totalBreakMinutes = 0;
         
-        for (let i = 0; i < sessionsToday.length - 1; i++) {
-          const current = sessionsToday[i];
-          const next = sessionsToday[i+1];
+        for (let i = 0; i < u.allSessions.length - 1; i++) {
+          const current = u.allSessions[i];
+          const next = u.allSessions[i+1];
           if (current.checkOut && next.checkIn) {
             const gapMinutes = (new Date(next.checkIn).getTime() - new Date(current.checkOut).getTime()) / (1000 * 60);
-            
             if (gapMinutes > 20) { 
               breaks.push({ start: current.checkOut, end: next.checkIn });
               totalBreakMinutes += gapMinutes;
@@ -175,34 +160,20 @@ export const attendanceService = {
 
         return {
           ...u,
-          date: start, // Force the row date to be today
           firstLogin,
-          lastLogout: isActiveNow ? null : lastLogout,
-          hasActiveSession: isActiveNow,
-          totalHours: Math.round(totalHours * 10) / 10,
+          lastLogout: hasActiveSession ? null : lastLogout,
+          hasActiveSession,
+          totalHours: Math.round(u.totalHours * 10) / 10,
           breaks,
-          totalBreakHours: Math.round((totalBreakMinutes / 60) * 10) / 10
+          totalBreakHours: Math.round((totalBreakMinutes / 60) * 10) / 10,
+          daysPresent: new Set(u.allSessions.map((s:any) => new Date(s.checkIn).toISOString().split('T')[0])).size
         };
       });
 
-      return { data: dailyResult, meta: { total: dailyResult.length } };
+      return { data: result, meta: { total: result.length } };
     }
 
-    const grouped: Record<string, any> = {};
-    for (const session of sessions) {
-      if (!grouped[session.userId]) {
-        grouped[session.userId] = { id: session.userId, userId: session.userId, user: session.user, daysPresent: new Set(), totalHours: 0 };
-      }
-      const g = grouped[session.userId];
-      g.daysPresent.add(new Date(session.checkIn).toISOString().split('T')[0]);
-      g.totalHours += session.totalHours;
-    }
-
-    const result = Object.values(grouped).map((g: any) => ({
-      ...g, daysPresent: g.daysPresent.size, totalHours: Math.round(g.totalHours * 10) / 10
-    }));
-
-    return { data: result, meta: { total: result.length } };
+    return { data: [], meta: { total: 0 } };
   },
 
   async getUserLogs(req: AuthRequest, userId: string, date: string) {
