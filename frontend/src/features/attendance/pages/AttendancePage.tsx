@@ -1,7 +1,7 @@
-import { useState, useMemo } from 'react';
+ import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format, getDaysInMonth, isSunday, isAfter, isBefore, setHours, setMinutes } from 'date-fns';
-import { X, Calendar as CalIcon, User, Coffee, Clock, CalendarX, LogIn, LogOut, CheckCircle2, Download } from 'lucide-react';
+import { X, Calendar as CalIcon, User, Coffee, Clock, CalendarX, LogIn, LogOut, CheckCircle2, Download, FileText } from 'lucide-react';
 import { api } from '@/shared/api/client';
 import { cn } from '@/shared/utils/cn';
 import jsPDF from 'jspdf';
@@ -55,8 +55,6 @@ export default function AttendancePage() {
       if (absentDays < 0) absentDays = 0;
 
       const dailyGroups: Record<string, any[]> = {};
-      
-      // 👇 FIXED: Using format() instead of toISOString() 👇
       row.allSessions?.forEach((s: any) => {
         const d = format(new Date(s.checkIn), 'yyyy-MM-dd');
         if (!dailyGroups[d]) dailyGroups[d] = [];
@@ -79,15 +77,16 @@ export default function AttendancePage() {
     });
   }, [data, mode, workingDaysInMonth]);
 
-  const generateMonthlyBreakdown = (userRow: any) => {
+  // 👇 FIXED: Added an optional override parameter so we can force 'all' for the full download 👇
+  const generateMonthlyBreakdown = (userRow: any, filterOverride?: 'all' | 'late' | 'early' | 'absent') => {
     if (!userRow) return [];
     const targetDate = new Date(dateStr);
     const daysInMonth = getDaysInMonth(targetDate);
     const breakdown = [];
+    const activeFilter = filterOverride || modalFilter;
 
     for (let i = 1; i <= daysInMonth; i++) {
       const d = new Date(targetDate.getFullYear(), targetDate.getMonth(), i);
-      // 👇 FIXED: Using format() so it respects local timezone 👇
       const dateString = format(d, 'yyyy-MM-dd'); 
       
       if (isSunday(d)) {
@@ -95,7 +94,6 @@ export default function AttendancePage() {
         continue;
       }
 
-      // 👇 FIXED: Using format() to match the session date 👇
       const daySessions = userRow.allSessions?.filter((s: any) => 
         format(new Date(s.checkIn), 'yyyy-MM-dd') === dateString
       );
@@ -140,9 +138,9 @@ export default function AttendancePage() {
       }
     }
 
-    if (modalFilter === 'late') return breakdown.filter(r => r.log?.isLate);
-    if (modalFilter === 'early') return breakdown.filter(r => r.log?.isEarly);
-    if (modalFilter === 'absent') return breakdown.filter(r => r.status === 'ABSENT');
+    if (activeFilter === 'late') return breakdown.filter(r => r.log?.isLate);
+    if (activeFilter === 'early') return breakdown.filter(r => r.log?.isEarly);
+    if (activeFilter === 'absent') return breakdown.filter(r => r.status === 'ABSENT');
     return breakdown;
   };
 
@@ -178,6 +176,79 @@ export default function AttendancePage() {
     doc.save(`${selectedUser.user?.name}_Attendance_${modalFilter}.pdf`);
   };
 
+  // 👇 NEW: Function to download the full report for all employees 👇
+  const downloadAllPDF = () => {
+    if (!processedMonthlyData || processedMonthlyData.length === 0) return;
+    const doc = new jsPDF();
+    let currentY = 20;
+
+    // Title Page
+    doc.setFontSize(22);
+    doc.setTextColor(220, 38, 38); // Brand Red
+    doc.text(`Full Attendance Report`, 14, currentY);
+    currentY += 10;
+    doc.setFontSize(14);
+    doc.setTextColor(100);
+    doc.text(`Month: ${format(new Date(dateStr), 'MMMM yyyy')}`, 14, currentY);
+    doc.text(`Total Employees: ${processedMonthlyData.length}`, 14, currentY + 8);
+    currentY += 20;
+
+    // Loop through every user
+    processedMonthlyData.forEach((userRow: any, index: number) => {
+      // Force filter to 'all' for the master report
+      const breakdown = generateMonthlyBreakdown(userRow, 'all');
+      
+      // If we are running out of space on the page, add a new page
+      if (currentY > 240) {
+        doc.addPage();
+        currentY = 20;
+      }
+
+      // User Header
+      doc.setFontSize(14);
+      doc.setTextColor(0);
+      doc.text(`${index + 1}. ${userRow.user?.name} (${userRow.user?.role?.name || userRow.user?.role})`, 14, currentY);
+      
+      // User Summary Stats
+      doc.setFontSize(10);
+      doc.setTextColor(100);
+      doc.text(`Present: ${userRow.daysPresent} / ${workingDaysInMonth} days | Absent: ${userRow.absentDays} | Late: ${userRow.lateLogins} | Early: ${userRow.earlyLogouts}`, 14, currentY + 6);
+      
+      currentY += 10;
+
+      const tableData = breakdown.map((row: any) => [
+        format(row.date, 'dd MMM'),
+        row.status === 'HOLIDAY' ? 'Sunday' : row.status === 'ABSENT' ? 'Absent' : 'Present',
+        row.log ? formatIST(row.log.firstLogin) + (row.log.isLate ? ' (Late)' : '') : '—',
+        row.log && row.log.lastLogout ? formatIST(row.log.lastLogout) + (row.log.isEarly ? ' (Early)' : '') : row.log ? 'Active' : '—',
+        row.log ? (row.log.breaks.length > 0 ? row.log.breaks.join(', ') : '—') : '—',
+        row.log ? `${row.log.totalHours.toFixed(1)}h` : '—'
+      ]);
+
+      // Generate table for this specific user
+      autoTable(doc, {
+        startY: currentY,
+        head: [['Date', 'Status', 'First Login', 'Last Logout', 'Breaks', 'Hours']],
+        body: tableData,
+        theme: 'grid',
+        styles: { fontSize: 8, cellPadding: 2 },
+        headStyles: { fillColor: [40, 40, 40] }, // Darker grey for sub-tables
+        margin: { left: 14, right: 14 },
+        didDrawPage: (data: any) => {
+          // Footer page numbers
+          const str = 'Page ' + doc.getNumberOfPages();
+          doc.setFontSize(8);
+          doc.text(str, data.settings.margin.left, doc.internal.pageSize.height - 10);
+        }
+      });
+
+      // Update Y position to below the table
+      currentY = (doc as any).lastAutoTable.finalY + 15;
+    });
+
+    doc.save(`Full_Attendance_Report_${format(new Date(dateStr), 'MMM_yyyy')}.pdf`);
+  };
+
   const openModal = (row: any, filter: 'all' | 'late' | 'early' | 'absent') => {
     setSelectedUser(row);
     setModalFilter(filter);
@@ -197,6 +268,14 @@ export default function AttendancePage() {
             onChange={(e) => setDateStr(e.target.value)}
             className="h-10 px-3 border border-ink-border rounded-md text-[13.5px] bg-white focus:outline-none focus:border-brand"
           />
+          {mode === 'monthly' && (
+            <button 
+              onClick={downloadAllPDF}
+              className="h-10 px-4 rounded-md bg-brand text-white text-[13.5px] font-medium flex items-center gap-2 hover:bg-brand-hover transition-colors shadow-sm"
+            >
+              <FileText className="w-4 h-4" /> Download All Report
+            </button>
+          )}
         </div>
       </div>
 
