@@ -24,6 +24,7 @@ export default function AttendancePage() {
   const [mode, setMode] = useState('daily');
   const [dateStr, setDateStr] = useState(new Date().toISOString().split('T')[0]);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
+  const [modalFilter, setModalFilter] = useState<'all' | 'late' | 'early' | 'absent'>('all');
 
   const { data, isLoading } = useQuery({
     queryKey: ['attendance', mode, dateStr],
@@ -53,13 +54,22 @@ export default function AttendancePage() {
       let absentDays = workingDaysInMonth - (row.daysPresent || 0);
       if (absentDays < 0) absentDays = 0;
 
+      const dailyGroups: Record<string, any[]> = {};
       row.allSessions?.forEach((s: any) => {
-        const checkInDate = new Date(s.checkIn);
-        if (isAfter(checkInDate, setMinutes(setHours(checkInDate, 10), 0))) lateLogins++;
+        const d = new Date(s.checkIn).toISOString().split('T')[0];
+        if (!dailyGroups[d]) dailyGroups[d] = [];
+        dailyGroups[d].push(s);
+      });
 
-        if (s.checkOut) {
-          const checkOutDate = new Date(s.checkOut);
-          if (isBefore(checkOutDate, setMinutes(setHours(checkOutDate, 18), 30))) earlyLogouts++;
+      Object.values(dailyGroups).forEach((sessions) => {
+        sessions.sort((a: any, b: any) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime());
+        const firstLogin = new Date(sessions[0].checkIn);
+        if (isAfter(firstLogin, setMinutes(setHours(firstLogin, 10), 0))) lateLogins++;
+
+        const closed = sessions.filter((s: any) => s.checkOut);
+        if (closed.length > 0) {
+          const lastLogout = new Date(closed[closed.length - 1].checkOut);
+          if (isBefore(lastLogout, setMinutes(setHours(lastLogout, 18), 30))) earlyLogouts++;
         }
       });
 
@@ -89,10 +99,10 @@ export default function AttendancePage() {
       if (!daySessions || daySessions.length === 0) {
         breakdown.push({ date: d, status: 'ABSENT', log: null });
       } else {
-        let totalBreakMinutes = 0;
-        const breaks: string[] = [];
         daySessions.sort((a: any, b: any) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime());
         
+        let totalBreakMinutes = 0;
+        const breaks: string[] = [];
         for (let j = 0; j < daySessions.length - 1; j++) {
           const current = daySessions[j];
           const next = daySessions[j+1];
@@ -112,13 +122,23 @@ export default function AttendancePage() {
         const lastLogout = closedSessions.length > 0 ? closedSessions[closedSessions.length - 1].checkOut : null;
         const isEarly = lastLogout ? isBefore(new Date(lastLogout), setMinutes(setHours(new Date(lastLogout), 18), 30)) : false;
 
+        let dayHours = 0;
+        if (lastLogout) {
+            dayHours = (new Date(lastLogout).getTime() - new Date(firstLogin).getTime()) / (1000 * 60 * 60);
+            dayHours -= (totalBreakMinutes / 60);
+        }
+
         breakdown.push({ 
           date: d, 
           status: 'PRESENT', 
-          log: { firstLogin, lastLogout, isLate, isEarly, breaks, totalBreak: totalBreakMinutes / 60, totalHours: daySessions.reduce((sum: number, s:any) => sum + (s.totalHours || 0), 0) } 
+          log: { firstLogin, lastLogout, isLate, isEarly, breaks, totalHours: Math.max(0, dayHours) } 
         });
       }
     }
+
+    if (modalFilter === 'late') return breakdown.filter(r => r.log?.isLate);
+    if (modalFilter === 'early') return breakdown.filter(r => r.log?.isEarly);
+    if (modalFilter === 'absent') return breakdown.filter(r => r.status === 'ABSENT');
     return breakdown;
   };
 
@@ -131,7 +151,7 @@ export default function AttendancePage() {
     doc.text(`Attendance Report - ${selectedUser.user?.name}`, 14, 22);
     doc.setFontSize(11);
     doc.setTextColor(100);
-    doc.text(`Month: ${format(new Date(dateStr), 'MMMM yyyy')}`, 14, 30);
+    doc.text(`Month: ${format(new Date(dateStr), 'MMMM yyyy')} | Filter: ${modalFilter.toUpperCase()}`, 14, 30);
 
     const tableData = breakdown.map(row => [
       format(row.date, 'dd MMM'),
@@ -151,7 +171,12 @@ export default function AttendancePage() {
       headStyles: { fillColor: [220, 38, 38] },
     });
 
-    doc.save(`${selectedUser.user?.name}_Attendance_${format(new Date(dateStr), 'MMM_yyyy')}.pdf`);
+    doc.save(`${selectedUser.user?.name}_Attendance_${modalFilter}.pdf`);
+  };
+
+  const openModal = (row: any, filter: 'all' | 'late' | 'early' | 'absent') => {
+    setSelectedUser(row);
+    setModalFilter(filter);
   };
 
   return (
@@ -219,7 +244,6 @@ export default function AttendancePage() {
                       <th className="text-left px-5 py-3">Late Logins</th>
                       <th className="text-left px-5 py-3">Early Logouts</th>
                       <th className="text-left px-5 py-3">Total Hours</th>
-                      <th className="text-right px-5 py-3">Action</th>
                     </>
                   ) : (
                     <>
@@ -269,29 +293,21 @@ export default function AttendancePage() {
                       <>
                         <td className="px-5 py-3 align-top font-medium text-ink">{row.daysPresent} / {workingDaysInMonth}</td>
                         <td className="px-5 py-3 align-top">
-                          <span className={cn('px-2 py-0.5 rounded text-[12px] font-medium', row.absentDays > 0 ? 'bg-red-50 text-red-600 border border-red-100' : 'text-gray-400')}>
+                          <button onClick={() => openModal(row, 'absent')} className={cn('px-2 py-0.5 rounded text-[12px] font-medium hover:underline cursor-pointer', row.absentDays > 0 ? 'bg-red-50 text-red-600 border border-red-100' : 'text-gray-400')}>
                             {row.absentDays} days
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 align-top">
-                          <span className={cn('px-2 py-0.5 rounded text-[12px] font-medium', row.lateLogins > 0 ? 'bg-amber-100 text-amber-700' : 'text-gray-400')}>
-                            {row.lateLogins} late
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 align-top">
-                          <span className={cn('px-2 py-0.5 rounded text-[12px] font-medium', row.earlyLogouts > 0 ? 'bg-orange-100 text-orange-700' : 'text-gray-400')}>
-                            {row.earlyLogouts} early
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 text-brand font-medium align-top">{row.totalHours} hrs</td>
-                        <td className="px-5 py-3 align-top text-right">
-                          <button 
-                            onClick={() => setSelectedUser(row)}
-                            className="text-[12px] font-medium text-brand hover:underline inline-flex items-center gap-1"
-                          >
-                            View Full Report <Clock className="w-3.5 h-3.5" />
                           </button>
                         </td>
+                        <td className="px-5 py-3 align-top">
+                          <button onClick={() => openModal(row, 'late')} className={cn('px-2 py-0.5 rounded text-[12px] font-medium hover:underline cursor-pointer', row.lateLogins > 0 ? 'bg-amber-100 text-amber-700' : 'text-gray-400')}>
+                            {row.lateLogins} late
+                          </button>
+                        </td>
+                        <td className="px-5 py-3 align-top">
+                          <button onClick={() => openModal(row, 'early')} className={cn('px-2 py-0.5 rounded text-[12px] font-medium hover:underline cursor-pointer', row.earlyLogouts > 0 ? 'bg-orange-100 text-orange-700' : 'text-gray-400')}>
+                            {row.earlyLogouts} early
+                          </button>
+                        </td>
+                        <td className="px-5 py-3 text-brand font-medium align-top">{row.totalHours} hrs</td>
                       </>
                     ) : (
                       <>
@@ -313,7 +329,7 @@ export default function AttendancePage() {
             <div className="px-5 py-4 border-b border-ink-border flex items-center justify-between bg-ink-bg/50">
               <div>
                 <h3 className="text-[18px] font-bold text-ink flex items-center gap-2">
-                  <User className="w-5 h-5 text-brand" /> {selectedUser.user?.name} — Monthly Report
+                  <User className="w-5 h-5 text-brand" /> {selectedUser.user?.name} — {modalFilter === 'all' ? 'Full Report' : `${modalFilter.toUpperCase()} Report`}
                 </h3>
                 <p className="text-[13px] text-ink-muted mt-0.5">{format(new Date(dateStr), 'MMMM yyyy')}</p>
               </div>
@@ -346,7 +362,7 @@ export default function AttendancePage() {
                       
                       <td className="px-5 py-3">
                         {row.status === 'HOLIDAY' ? (
-                          <span className="text-[12px] text-gray-500 italic">Sunday (Holiday)</span>
+                          <span className="text-[12px] text-gray-500 italic">Sunday</span>
                         ) : row.status === 'ABSENT' ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-100">
                             <CalendarX className="w-3 h-3" /> Absent
@@ -356,8 +372,8 @@ export default function AttendancePage() {
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700 bg-green-50 px-2 py-0.5 rounded border border-green-100">
                               <CheckCircle2 className="w-3 h-3" /> Present
                             </span>
-                            {row.log.isLate && <span className="text-[10px] text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded font-bold" title="Logged in after 10:00 AM">LATE</span>}
-                            {row.log.isEarly && <span className="text-[10px] text-orange-700 bg-orange-100 px-1.5 py-0.5 rounded font-bold" title="Logged out before 6:30 PM">EARLY</span>}
+                            {row.log.isLate && <span className="text-[10px] text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded font-bold">LATE</span>}
+                            {row.log.isEarly && <span className="text-[10px] text-orange-700 bg-orange-100 px-1.5 py-0.5 rounded font-bold">EARLY</span>}
                           </div>
                         )}
                       </td>
@@ -399,6 +415,11 @@ export default function AttendancePage() {
                       </td>
                     </tr>
                   ))}
+                  {generateMonthlyBreakdown(selectedUser).length === 0 && (
+                     <tr>
+                        <td colSpan={6} className="px-5 py-10 text-center text-ink-muted">No records found for this filter.</td>
+                     </tr>
+                  )}
                 </tbody>
               </table>
             </div>

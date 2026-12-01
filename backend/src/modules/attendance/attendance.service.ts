@@ -116,7 +116,6 @@ export const attendanceService = {
 
     const sessions = pairSessions(logs);
 
-    // 👇 COMBINED DAILY & MONTHLY LOGIC to return full session details 👇
     if (query.mode === 'daily' || query.mode === 'monthly') {
       const relevantSessions = sessions.filter(s => {
         const sEnd = s.checkOut ? s.checkOut.getTime() : end.getTime();
@@ -132,41 +131,56 @@ export const attendanceService = {
           };
         }
         groupedByUser[session.userId].allSessions.push(session);
-        groupedByUser[session.userId].totalHours += session.totalHours;
       }
       
       const result = Object.values(groupedByUser).map((u: any) => {
         u.allSessions.sort((a: any, b: any) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime());
         
-        const firstLogin = u.allSessions.length > 0 ? u.allSessions[0].checkIn : null;
-        const closedSessions = u.allSessions.filter((s: any) => s.checkOut);
-        const lastLogout = closedSessions.length > 0 ? closedSessions[closedSessions.length - 1].checkOut : null;
-        const hasActiveSession = !u.allSessions[u.allSessions.length - 1].checkOut;
-        
-        const breaks: { start: Date; end: Date }[] = [];
+        const dailyGroups: Record<string, any[]> = {};
+        u.allSessions.forEach((s:any) => {
+            const dateKey = new Date(s.checkIn).toISOString().split('T')[0];
+            if (!dailyGroups[dateKey]) dailyGroups[dateKey] = [];
+            dailyGroups[dateKey].push(s);
+        });
+
+        let totalHours = 0;
         let totalBreakMinutes = 0;
-        
-        for (let i = 0; i < u.allSessions.length - 1; i++) {
-          const current = u.allSessions[i];
-          const next = u.allSessions[i+1];
-          if (current.checkOut && next.checkIn) {
-            const gapMinutes = (new Date(next.checkIn).getTime() - new Date(current.checkOut).getTime()) / (1000 * 60);
-            if (gapMinutes > 20) { 
-              breaks.push({ start: current.checkOut, end: next.checkIn });
-              totalBreakMinutes += gapMinutes;
+        const breaks: { start: Date; end: Date }[] = [];
+        let daysPresent = 0;
+
+        Object.values(dailyGroups).forEach((sessions: any[]) => {
+            sessions.sort((a, b) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime());
+            const firstLogin = sessions[0].checkIn;
+            const closed = sessions.filter(s => s.checkOut);
+            
+            if (closed.length > 0) {
+                const lastLogout = closed[closed.length - 1].checkOut;
+                let dayHours = (new Date(lastLogout).getTime() - new Date(firstLogin).getTime()) / (1000 * 60 * 60);
+                
+                for (let i = 0; i < sessions.length - 1; i++) {
+                    if (sessions[i].checkOut && sessions[i+1].checkIn) {
+                        const gapMins = (new Date(sessions[i+1].checkIn).getTime() - new Date(sessions[i].checkOut).getTime()) / (1000 * 60);
+                        if (gapMins > 20) {
+                            dayHours -= (gapMins / 60);
+                            totalBreakMinutes += gapMins;
+                            breaks.push({ start: sessions[i].checkOut, end: sessions[i+1].checkIn });
+                        }
+                    }
+                }
+                totalHours += Math.max(0, dayHours);
             }
-          }
-        }
+            daysPresent++;
+        });
 
         return {
           ...u,
-          firstLogin,
-          lastLogout: hasActiveSession ? null : lastLogout,
-          hasActiveSession,
-          totalHours: Math.round(u.totalHours * 10) / 10,
+          firstLogin: u.allSessions[0].checkIn,
+          lastLogout: u.allSessions[u.allSessions.length - 1].checkOut,
+          hasActiveSession: !u.allSessions[u.allSessions.length - 1].checkOut,
+          totalHours: Math.round(totalHours * 10) / 10,
           breaks,
           totalBreakHours: Math.round((totalBreakMinutes / 60) * 10) / 10,
-          daysPresent: new Set(u.allSessions.map((s:any) => new Date(s.checkIn).toISOString().split('T')[0])).size
+          daysPresent
         };
       });
 
