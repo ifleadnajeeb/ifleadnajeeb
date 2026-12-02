@@ -53,7 +53,11 @@ const ROLE_PERMISSIONS: Record<RoleName, string[]> = {
   ],
   SALES_HEAD: [
     'dashboard:read', 'leads:read', 'leads:update', 'leads:assign',
-    'customers:read', 'customers:update', 'followups:*',
+    'customers:read', 
+    'customers:create', // 👈 Added
+    'customers:update', // 👈 Added
+    'customers:delete', // 👈 Added
+    'followups:*',
     'appointments:*', 'calendar:*', 'tasks:*', 'projects:read',
     'performance:read', 'notifications:*', 'ai:*',
     'users:read', 'users:create',
@@ -62,7 +66,11 @@ const ROLE_PERMISSIONS: Record<RoleName, string[]> = {
     'tasks:create',
     'tasks:update',
     'dashboard:read', 'leads:read', 'leads:create', 'leads:update',
-    'customers:read', 'followups:read', 'followups:create',
+    'customers:read', 
+    'customers:create', // 👈 Added
+    'customers:update', // 👈 Added
+    'customers:delete', // 👈 Added
+    'followups:read', 'followups:create',
     'followups:update', 'appointments:read', 'appointments:create',
     'calendar:read', 'tasks:read', 'tasks:update',
     'notifications:read', 'performance:read', 'ai:read',
@@ -186,7 +194,6 @@ async function main() {
     },
   });
 
-  // bde already defined above
   if (bde) {
     const leadCount = await prisma.lead.count();
     if (leadCount === 0) {

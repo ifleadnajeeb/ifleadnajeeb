@@ -1,6 +1,6 @@
 generator client {
   provider      = "prisma-client-js"
-  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "windows"]
 }
 
 datasource db {
@@ -303,7 +303,6 @@ model Lead {
 model Customer {
   id             String   @id @default(cuid())
   serviceType    String?
-  // 👇 NEW WORKFLOW FIELDS ADDED HERE 👇
   businessType   String?
   completedSteps String[]
   
