@@ -46,4 +46,7 @@ router.post(
   customerController.syncConverted
 );
 
+
+router.patch('/:id/workflow', requirePermission('customers:update'), customerController.updateWorkflow);
+
 export default router;

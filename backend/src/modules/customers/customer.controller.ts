@@ -28,4 +28,15 @@ export const customerController = {
     const result = await customerService.convertFromLead(req, req.params.leadId, req.body);
     res.status(201).json(result);
   },
+
+  async updateWorkflow(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const { businessType, completedSteps } = req.body;
+      const updated = await prisma.customer.update({
+        where: { id: req.params.id },
+        data: { businessType, completedSteps }
+      });
+      res.json({ ok: true, data: updated });
+    } catch (err) { next(err); }
+  },
 };

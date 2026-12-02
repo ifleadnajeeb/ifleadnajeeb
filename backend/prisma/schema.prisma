@@ -303,6 +303,10 @@ model Lead {
 model Customer {
   id             String   @id @default(cuid())
   serviceType    String?
+  // 👇 NEW WORKFLOW FIELDS ADDED HERE 👇
+  businessType   String?
+  completedSteps String[]
+  
   organizationId String
   name           String
   email          String?
