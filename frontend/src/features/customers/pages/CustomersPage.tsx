@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, CheckCircle2, Circle } from 'lucide-react';
+import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, CheckCircle, Circle } from 'lucide-react';
 import { customersService, Customer, CustomerDetail } from '../services/customers.service';
 import { tasksService } from '@/features/tasks/services/tasks.service';
 import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { WORKFLOWS, DIGITAL_SERVICES } from '@/workflows';
-
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-GB');
@@ -194,7 +193,6 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
     setIsEditingNote(false);
   };
 
-  // Workflow Logic
   const currentBusinessType = (data as any).businessType || 'BUSINESS_SOLUTION';
   const workflowSteps = WORKFLOWS[currentBusinessType as keyof typeof WORKFLOWS] || [];
   const completedSteps = (data as any).completedSteps || [];
@@ -229,10 +227,9 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
             </div>
           </div>
 
-          {/* Workflow Progress Section */}
           <div className="bg-white border border-ink-border rounded-xl p-5">
             <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2 mb-4">
-              <CheckCircle2 className="w-4 h-4 text-brand" /> Workflow Progress
+              <CheckCircle className="w-4 h-4 text-brand" /> Workflow Progress
             </h3>
             <div className="space-y-1">
               {workflowSteps.map((step: string) => {
@@ -244,7 +241,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                     className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
                   >
                     {isCompleted ? (
-                      <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0" />
+                      <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
                     ) : (
                       <Circle className="w-5 h-5 text-gray-300 shrink-0" />
                     )}
@@ -381,7 +378,7 @@ function AssignWorkModal({ customerId, customerName, onClose, onSuccess }: { cus
             <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Assign To Staff *</label>
             <select required value={assignedToId} onChange={e => setAssignedToId(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white">
               <option value="">— Select Employee —</option>
-              {(Array.isArray(users) ? users : (users?.data || [])).map((u: AppUser) => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
+              {(Array.isArray(users) ? users : (users?.data || [])).map((u: AppUser) => <option key={u.id} value={u.id}>{u.name} ({typeof u.role === 'string' ? u.role : (u.role as any)?.name || 'User'})</option>)}
             </select>
           </div>
 
