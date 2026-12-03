@@ -324,7 +324,7 @@ model Customer {
   activities   Activity[]
   appointments Appointment[]
   followups    Followup[]
-
+  payments     Payment[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -684,4 +684,30 @@ model Attendance {
   status         String    @default("ACTIVE") // ACTIVE, COMPLETED, TIMED_OUT
   durationSeconds Int?     @default(0)
   logoutReason   String?
+}
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  organizationId String
+  customerId     String
+  customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  
+  amount         Decimal       @db.Decimal(14, 2)
+  status         PaymentStatus @default(PENDING)
+  method         String?
+  transactionId  String?
+  notes          String?
+  paidAt         DateTime?
+  
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId])
+  @@index([customerId])
 }
