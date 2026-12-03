@@ -6,7 +6,8 @@ import { tasksService } from '@/features/tasks/services/tasks.service';
 import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
-import { WORKFLOWS, DIGITAL_SERVICES } from '../../../../workflows';
+import { WORKFLOWS, DIGITAL_SERVICES } from '@/workflows';
+
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-GB');
