@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X } from 'lucide-react';
+import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, CheckCircle2, Circle } from 'lucide-react';
 import { customersService, Customer, CustomerDetail } from '../services/customers.service';
 import { tasksService } from '@/features/tasks/services/tasks.service';
 import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
+import { WORKFLOWS, DIGITAL_SERVICES } from '../../../../workflows';
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-GB');
@@ -96,7 +97,8 @@ function CreateCustomerModal({ open, onClose, onSuccess }: { open: boolean; onCl
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
-  const [serviceType, setServiceType] = useState('Website');
+  const [businessType, setBusinessType] = useState('BUSINESS_SOLUTION');
+  const [serviceType, setServiceType] = useState('Web Development');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -107,7 +109,15 @@ function CreateCustomerModal({ open, onClose, onSuccess }: { open: boolean; onCl
     if (name.trim().length < 2) { setError('Name must be at least 2 characters'); return; }
     setSubmitting(true);
     try {
-      await customersService.create({ name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, company: company.trim() || undefined, serviceType });
+      await customersService.create({ 
+        name: name.trim(), 
+        phone: phone.trim() || undefined, 
+        email: email.trim() || undefined, 
+        company: company.trim() || undefined, 
+        businessType,
+        serviceType: businessType === 'DIGITAL_SOLUTION' ? serviceType : undefined,
+        completedSteps: []
+      } as any);
       onSuccess();
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Failed to create customer');
@@ -125,16 +135,25 @@ function CreateCustomerModal({ open, onClose, onSuccess }: { open: boolean; onCl
             <div><label className="block text-[13px] text-ink-muted mb-1.5">Email</label><input type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px]" /></div>
           </div>
           <div><label className="block text-[13px] text-ink-muted mb-1.5">Company</label><input value={company} onChange={e => setCompany(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px]" /></div>
+          
           <div>
-            <label className="block text-[13px] text-ink-muted mb-1.5">Service Required</label>
-            <select value={serviceType} onChange={e => setServiceType(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white">
-              <option value="Website">Website Development</option>
-              <option value="Software">Software Development</option>
-              <option value="App">App Development</option>
-              <option value="Digital Marketing">Digital Marketing</option>
-              <option value="Logo Design">Logo Design</option>
+            <label className="block text-[13px] text-ink-muted mb-1.5">Business Type</label>
+            <select value={businessType} onChange={e => setBusinessType(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white">
+              <option value="BUSINESS_SOLUTION">Business Solution</option>
+              <option value="DIGITAL_SOLUTION">Digital Solution</option>
+              <option value="SOFTWARE_SOLUTION">Software Solution</option>
             </select>
           </div>
+
+          {businessType === 'DIGITAL_SOLUTION' && (
+            <div>
+              <label className="block text-[13px] text-ink-muted mb-1.5">Digital Service Required</label>
+              <select value={serviceType} onChange={e => setServiceType(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white">
+                {DIGITAL_SERVICES.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+          )}
+
           {error && <div className="text-[13px] text-danger bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</div>}
         </div>
         <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border">
@@ -160,7 +179,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
 
   const { data: worksData } = useQuery({
     queryKey: ['customer-works', customerId],
-    queryFn: () => tasksService.list({ pageSize: 50 }), // Fetch tasks, filter locally
+    queryFn: () => tasksService.list({ pageSize: 50 }),
   });
 
   const customerWorks = worksData?.data?.filter((t: any) => t.customerId === customerId) || [];
@@ -172,6 +191,21 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
     await customersService.update(customerId, { notes: noteText });
     qc.invalidateQueries({ queryKey: ['customer', customerId] });
     setIsEditingNote(false);
+  };
+
+  // Workflow Logic
+  const currentBusinessType = (data as any).businessType || 'BUSINESS_SOLUTION';
+  const workflowSteps = WORKFLOWS[currentBusinessType as keyof typeof WORKFLOWS] || [];
+  const completedSteps = (data as any).completedSteps || [];
+
+  const toggleStep = async (step: string) => {
+    const isCompleted = completedSteps.includes(step);
+    const newSteps = isCompleted 
+      ? completedSteps.filter((s: string) => s !== step)
+      : [...completedSteps, step];
+      
+    await customersService.update(customerId, { completedSteps: newSteps } as any);
+    qc.invalidateQueries({ queryKey: ['customer', customerId] });
   };
 
   return (
@@ -189,7 +223,36 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
               <span className="text-ink-muted">Phone</span><span className="text-ink">{data.phone ?? '—'}</span>
               <span className="text-ink-muted">Email</span><span className="text-ink">{data.email ?? '—'}</span>
               <span className="text-ink-muted">Company</span><span className="text-ink">{data.company ?? '—'}</span>
-              <span className="text-ink-muted">Service</span><span className="text-brand font-medium">{data.serviceType ?? '—'}</span>
+              <span className="text-ink-muted">Business</span><span className="text-brand font-medium">{currentBusinessType.replace('_', ' ')}</span>
+              {(data as any).serviceType && <><span className="text-ink-muted">Service</span><span className="text-brand font-medium">{(data as any).serviceType}</span></>}
+            </div>
+          </div>
+
+          {/* Workflow Progress Section */}
+          <div className="bg-white border border-ink-border rounded-xl p-5">
+            <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2 mb-4">
+              <CheckCircle2 className="w-4 h-4 text-brand" /> Workflow Progress
+            </h3>
+            <div className="space-y-1">
+              {workflowSteps.map((step: string) => {
+                const isCompleted = completedSteps.includes(step);
+                return (
+                  <div 
+                    key={step} 
+                    onClick={() => toggleStep(step)}
+                    className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
+                  >
+                    {isCompleted ? (
+                      <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0" />
+                    ) : (
+                      <Circle className="w-5 h-5 text-gray-300 shrink-0" />
+                    )}
+                    <span className={cn("text-[14px]", isCompleted ? "text-gray-400 line-through" : "text-ink")}>
+                      {step}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -221,7 +284,6 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
             ) : (
               <div className="space-y-3">
                 {customerWorks.map((w: any) => {
-                  // Calculate progress percentage based on status
                   let progress = 0;
                   if (w.status === 'DONE') progress = 100;
                   else if (w.reviewStatus === 'PENDING_REVIEW') progress = 80;
@@ -237,16 +299,15 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                           {w.status.replace('_', ' ')}
                         </span>
                       </div>
-                      
+
                       <div className="flex items-center justify-between text-[12px] text-ink-muted mb-2">
                         <span>Assigned to: <strong className="text-ink">{w.assignedTo?.name || 'Unassigned'}</strong></span>
                         <span>{progress}% Complete</span>
                       </div>
 
-                      {/* Progress Bar */}
                       <div className="w-full bg-gray-200 rounded-full h-2">
-                        <div 
-                          className={cn("h-2 rounded-full transition-all", progress === 100 ? "bg-green-500" : progress >= 80 ? "bg-blue-500" : "bg-brand")} 
+                        <div
+                          className={cn("h-2 rounded-full transition-all", progress === 100 ? "bg-green-500" : progress >= 80 ? "bg-blue-500" : "bg-brand")}
                           style={{ width: `${progress}%` }}
                         ></div>
                       </div>
@@ -260,11 +321,11 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
       </aside>
 
       {assignModalOpen && (
-        <AssignWorkModal 
-          customerId={customerId} 
-          customerName={data.name} 
-          onClose={() => setAssignModalOpen(false)} 
-          onSuccess={() => { setAssignModalOpen(false); qc.invalidateQueries({ queryKey: ['customer-works', customerId] }); }} 
+        <AssignWorkModal
+          customerId={customerId}
+          customerName={data.name}
+          onClose={() => setAssignModalOpen(false)}
+          onSuccess={() => { setAssignModalOpen(false); qc.invalidateQueries({ queryKey: ['customer-works', customerId] }); }}
         />
       )}
     </>
@@ -290,7 +351,7 @@ function AssignWorkModal({ customerId, customerName, onClose, onSuccess }: { cus
         description: instructions,
         assignedToId: assignedToId || undefined,
         dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
-        customerId, // Send customerId so it links to this customer
+        customerId,
       } as any);
       onSuccess();
     } catch { alert('Failed to assign work'); } finally { setSubmitting(false); }
@@ -303,13 +364,13 @@ function AssignWorkModal({ customerId, customerName, onClose, onSuccess }: { cus
           <h3 className="text-lg font-semibold text-ink">Assign Work</h3>
           <button type="button" onClick={onClose}><X className="w-5 h-5 text-ink-muted" /></button>
         </div>
-        
+
         <div className="space-y-4">
           <div>
             <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Work Title *</label>
             <input required value={title} onChange={e => setTitle(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px]" />
           </div>
-          
+
           <div>
             <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Instructions / Method</label>
             <textarea value={instructions} onChange={e => setInstructions(e.target.value)} rows={3} className="w-full px-3 py-2 border border-ink-border rounded-md text-[14px] resize-none" placeholder="What exactly should the staff do?" />

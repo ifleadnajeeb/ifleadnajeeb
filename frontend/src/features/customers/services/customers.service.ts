@@ -13,6 +13,9 @@ export interface Customer {
   leadCount?: number;
   projectCount?: number;
   createdAt: string;
+  businessType?: string;
+  serviceType?: string;
+  completedSteps?: string[];
 }
 
 export interface CustomerDetail extends Customer {
