@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X } from 'lucide-react';
+import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, CheckCircle2, Circle } from 'lucide-react';
 import { customersService } from '../services/customers.service';
 import { tasksService } from '@/features/tasks/services/tasks.service';
 import { usersService, AppUser } from '@/features/users/services/users.service';
@@ -8,30 +8,37 @@ import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 
 const WORKFLOWS = {
-  BUSINESS_SOLUTION: [
-    "Advanced Payment",
-    "Details Collecting",
-    "Drafting",
-    "Balance Payment",
-    "Work Complete"
-  ],
-  DIGITAL_SOLUTION: [
-    "Advance Payment",
-    "Service Selection",
-    "Work In Progress",
-    "Balance Payment",
-    "Work Complete"
-  ],
-  SOFTWARE_SOLUTION: [
-    "Advance Payment",
-    "Work Start",
-    "After Work",
-    "Balance Payment",
-    "Project Delivered"
-  ]
+  BUSINESS_SOLUTION: ["Advanced Payment", "Details Collecting", "Drafting", "Balance Payment", "Work Complete"],
+  DIGITAL_SOLUTION: ["Advance Payment", "Service Selection", "Work In Progress", "Balance Payment", "Work Complete"],
+  SOFTWARE_SOLUTION: ["Advance Payment", "Work Start", "After Work", "Balance Payment", "Project Delivered"]
 };
 
 const DIGITAL_SERVICES = ["Web Development", "Logo Design", "Marketing"];
+
+// Helper to parse the completed steps array
+function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINESS_SOLUTION') {
+  let totalValue = 0;
+  let totalPaid = 0;
+  const stepMap: Record<string, { completed: boolean, amount?: number }> = {};
+
+  steps.forEach(s => {
+    if (s.startsWith('Total Project Value|')) {
+      totalValue = Number(s.split('|')[1]);
+    } else if (s.includes('|')) {
+      const [name, amt] = s.split('|');
+      stepMap[name] = { completed: true, amount: Number(amt) };
+      totalPaid += Number(amt);
+    } else {
+      stepMap[s] = { completed: true };
+    }
+  });
+
+  const totalSteps = WORKFLOWS[businessType as keyof typeof WORKFLOWS]?.length || 5;
+  const completedCount = Object.keys(stepMap).length;
+  const pending = Math.max(0, totalValue - totalPaid);
+
+  return { totalValue, totalPaid, pending, stepMap, totalSteps, completedCount };
+}
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-GB');
@@ -81,29 +88,49 @@ export default function CustomersPage() {
 
         {data && data.data.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[800px]">
+            <table className="w-full text-sm min-w-[900px]">
               <thead className="bg-ink-bg">
                 <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Contact</th>
-                  <th className="px-4 py-3">Company</th>
-                  <th className="px-4 py-3">Owner</th>
+                  <th className="px-4 py-3">Workflow</th>
+                  <th className="px-4 py-3">Payments</th>
                   <th className="px-4 py-3">Created</th>
                 </tr>
               </thead>
               <tbody>
-                {(Array.isArray(data) ? data : (data?.data || [])).map(c => (
-                  <tr key={c.id} onClick={() => setSelected(c.id)} className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer">
-                    <td className="px-4 py-3 font-medium text-ink">{c.name}</td>
-                    <td className="px-4 py-3 text-ink-muted">
-                      {c.phone && <div className="flex items-center gap-1 text-[12.5px]"><Phone className="w-3 h-3" />{c.phone}</div>}
-                      {c.email && <div className="flex items-center gap-1 text-[12.5px]"><Mail className="w-3 h-3" />{c.email}</div>}
-                    </td>
-                    <td className="px-4 py-3 text-ink-muted">{c.company ?? '—'}</td>
-                    <td className="px-4 py-3 text-ink-muted">{c.owner?.name ?? '—'}</td>
-                    <td className="px-4 py-3 text-ink-muted">{fmtDate(c.createdAt)}</td>
-                  </tr>
-                ))}
+                {(Array.isArray(data) ? data : (data?.data || [])).map((c: any) => {
+                  const { totalPaid, pending, completedCount, totalSteps } = parseWorkflowData(c.completedSteps, c.businessType);
+                  
+                  return (
+                    <tr key={c.id} onClick={() => setSelected(c.id)} className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer">
+                      <td className="px-4 py-3 font-medium text-ink">{c.name}</td>
+                      <td className="px-4 py-3 text-ink-muted">
+                        {c.phone && <div className="flex items-center gap-1 text-[12.5px]"><Phone className="w-3 h-3" />{c.phone}</div>}
+                        {c.email && <div className="flex items-center gap-1 text-[12.5px]"><Mail className="w-3 h-3" />{c.email}</div>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[12px] font-medium text-ink">{completedCount} / {totalSteps} Steps</span>
+                          <div className="w-24 bg-gray-200 rounded-full h-1.5">
+                            <div className="bg-brand h-1.5 rounded-full" style={{ width: `${(completedCount / totalSteps) * 100}%` }}></div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {totalPaid > 0 ? (
+                          <div className="flex flex-col">
+                            <span className="text-[12px] font-medium text-green-600">Paid: ₹{totalPaid}</span>
+                            {pending > 0 && <span className="text-[11px] text-red-500 font-medium">Pending: ₹{pending}</span>}
+                          </div>
+                        ) : (
+                          <span className="text-[12px] text-ink-muted italic">No payments</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-ink-muted">{fmtDate(c.createdAt)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -197,11 +224,9 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteText, setNoteText] = useState('');
   
-  // State for Inline Payments
+  const [totalValueInput, setTotalValueInput] = useState('');
   const [stepPayments, setStepPayments] = useState<Record<string, string>>({});
   const [savingPayment, setSavingPayment] = useState<string | null>(null);
-  
-  // Local state for optimistic UI
   const [localSteps, setLocalSteps] = useState<string[]>([]);
 
   const { data, isLoading, isError } = useQuery({
@@ -216,7 +241,6 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
 
   const customerWorks = ((worksData as any)?.data || worksData || []).filter((t: any) => t.customerId === customerId);
 
-  // Sync local steps with fetched data
   useEffect(() => {
     if (data) {
       setLocalSteps((data as any).completedSteps || []);
@@ -234,53 +258,45 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
 
   const currentBusinessType = (data as any).businessType || 'BUSINESS_SOLUTION';
   const workflowSteps = WORKFLOWS[currentBusinessType as keyof typeof WORKFLOWS] || [];
+  const { totalValue, totalPaid, pending, stepMap } = parseWorkflowData(localSteps, currentBusinessType);
 
-  const toggleStep = async (step: string) => {
-    try {
-      const isCompleted = localSteps.includes(step);
-      const newSteps = isCompleted 
-        ? localSteps.filter((s: string) => s !== step)
-        : [...localSteps, step];
-        
-      // Optimistic UI update
-      setLocalSteps(newSteps);
-      
-      await customersService.update(customerId, { completedSteps: newSteps } as any);
-      qc.invalidateQueries({ queryKey: ['customer', customerId] });
-    } catch (error) {
-      console.error("Failed to update step:", error);
-      // Revert if error
-      setLocalSteps((data as any).completedSteps || []);
-      alert("Failed to update step. Please check if the backend is running.");
-    }
+  const updateStepsInDb = async (newSteps: string[]) => {
+    setLocalSteps(newSteps);
+    await customersService.update(customerId, { completedSteps: newSteps } as any);
+    qc.invalidateQueries({ queryKey: ['customer', customerId] });
   };
 
-  const saveStepPayment = async (step: string) => {
-    const amount = stepPayments[step];
-    if (!amount) return;
-    
-    setSavingPayment(step);
-    try {
-      const currentNotes = data.notes || '';
-      const dateStr = new Date().toLocaleDateString('en-GB');
-      const newNotes = `${currentNotes}\n[${dateStr}] ${step}: ₹${amount}`.trim();
-      
-      await customersService.update(customerId, { notes: newNotes });
-      qc.invalidateQueries({ queryKey: ['customer', customerId] });
-      
-      // Clear the input and mark step as completed
-      setStepPayments(prev => ({ ...prev, [step]: '' }));
-      if (!localSteps.includes(step)) {
-        toggleStep(step);
-      }
-      
-      alert('Payment recorded successfully!');
-    } catch (error) {
-      console.error(error);
-      alert('Failed to save payment.');
-    } finally {
-      setSavingPayment(null);
+  const toggleStep = async (stepName: string) => {
+    const existingIndex = localSteps.findIndex(s => s === stepName || s.startsWith(`${stepName}|`));
+    let newSteps = [...localSteps];
+
+    if (existingIndex >= 0) {
+      newSteps.splice(existingIndex, 1);
+    } else {
+      newSteps.push(stepName);
     }
+    await updateStepsInDb(newSteps);
+  };
+
+  const addPayment = async (stepName: string) => {
+    const amount = stepPayments[stepName];
+    if (!amount) return;
+    setSavingPayment(stepName);
+    
+    let newSteps = localSteps.filter(s => s !== stepName && !s.startsWith(`${stepName}|`));
+    newSteps.push(`${stepName}|${amount}`);
+    
+    await updateStepsInDb(newSteps);
+    setStepPayments(prev => ({ ...prev, [stepName]: '' }));
+    setSavingPayment(null);
+  };
+
+  const setTotalValue = async () => {
+    if (!totalValueInput) return;
+    let newSteps = localSteps.filter(s => !s.startsWith('Total Project Value|'));
+    newSteps.push(`Total Project Value|${totalValueInput}`);
+    await updateStepsInDb(newSteps);
+    setTotalValueInput('');
   };
 
   return (
@@ -304,33 +320,50 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
           </div>
 
           <div className="bg-white border border-ink-border rounded-xl p-5">
-            <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2 mb-4">
-              <span className="text-brand font-bold text-lg">✓</span> Workflow Progress
-            </h3>
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2">
+                <span className="text-brand font-bold text-lg">✓</span> Workflow Progress
+              </h3>
+              <div className="flex gap-4 text-[13px]">
+                <span className="text-green-600 font-medium">Paid: ₹{totalPaid}</span>
+                {pending > 0 && <span className="text-red-500 font-medium">Pending: ₹{pending}</span>}
+              </div>
+            </div>
+
+            {/* Total Value Input */}
+            <div className="flex items-center gap-2 mb-4 bg-gray-50 p-3 rounded-lg border border-gray-100">
+              <label className="text-[13px] font-medium text-ink flex-1">Total Contract Value:</label>
+              {totalValue > 0 ? (
+                <span className="text-[14px] font-semibold text-ink">₹{totalValue}</span>
+              ) : (
+                <div className="flex gap-2">
+                  <input type="number" placeholder="e.g. 50000" value={totalValueInput} onChange={e => setTotalValueInput(e.target.value)} className="w-28 h-8 px-2 border rounded text-[12px]" />
+                  <button onClick={setTotalValue} className="h-8 px-3 bg-brand text-white rounded text-[12px]">Set</button>
+                </div>
+              )}
+            </div>
+
             <div className="space-y-2">
               {workflowSteps.map((step: string) => {
-                const isCompleted = localSteps.includes(step);
+                const isCompleted = !!stepMap[step]?.completed;
+                const stepAmount = stepMap[step]?.amount;
                 const isPaymentStep = step.toLowerCase().includes('payment');
                 
                 return (
                   <div key={step} className="flex flex-col border-b border-gray-100 pb-2 last:border-0">
                     <div className="flex items-center justify-between p-2 rounded-lg hover:bg-gray-50 transition-colors">
-                      <div 
-                        onClick={() => toggleStep(step)}
-                        className="flex items-center gap-3 cursor-pointer flex-1"
-                      >
+                      <div onClick={() => toggleStep(step)} className="flex items-center gap-3 cursor-pointer flex-1">
                         {isCompleted ? (
                           <span className="text-green-500 font-bold text-lg shrink-0">✓</span>
                         ) : (
                           <span className="text-gray-300 font-bold text-lg shrink-0">○</span>
                         )}
                         <span className={cn("text-[14px]", isCompleted ? "text-gray-400 line-through" : "text-ink")}>
-                          {step}
+                          {step} {stepAmount ? `(₹${stepAmount})` : ''}
                         </span>
                       </div>
 
-                      {/* Inline Payment Input for Payment Steps */}
-                      {isPaymentStep && (
+                      {isPaymentStep && !stepAmount && (
                         <div className="flex items-center gap-2 ml-4">
                           <input
                             type="number"
@@ -340,7 +373,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                             className="w-24 h-8 px-2 border border-ink-border rounded-md text-[12px]"
                           />
                           <button
-                            onClick={() => saveStepPayment(step)}
+                            onClick={() => addPayment(step)}
                             disabled={savingPayment === step || !stepPayments[step]}
                             className="h-8 px-3 bg-brand text-white rounded-md text-[12px] font-medium disabled:opacity-50"
                           >
@@ -357,7 +390,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
 
           <div className="bg-white border border-ink-border rounded-xl p-5">
             <div className="flex justify-between items-center mb-3">
-              <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><FileText className="w-4 h-4 text-brand" /> Project Notes & Payments</h3>
+              <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><FileText className="w-4 h-4 text-brand" /> Project Notes</h3>
               {!isEditingNote && <button onClick={() => { setNoteText(data.notes || ''); setIsEditingNote(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium"><Edit2 className="w-3 h-3" /> Edit Note</button>}
             </div>
             {isEditingNote ? (
@@ -398,17 +431,12 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                           {w.status.replace('_', ' ')}
                         </span>
                       </div>
-
                       <div className="flex items-center justify-between text-[12px] text-ink-muted mb-2">
                         <span>Assigned to: <strong className="text-ink">{w.assignedTo?.name || 'Unassigned'}</strong></span>
                         <span>{progress}% Complete</span>
                       </div>
-
                       <div className="w-full bg-gray-200 rounded-full h-2">
-                        <div
-                          className={cn("h-2 rounded-full transition-all", progress === 100 ? "bg-green-500" : progress >= 80 ? "bg-blue-500" : "bg-brand")}
-                          style={{ width: `${progress}%` }}
-                        ></div>
+                        <div className={cn("h-2 rounded-full transition-all", progress === 100 ? "bg-green-500" : progress >= 80 ? "bg-blue-500" : "bg-brand")} style={{ width: `${progress}%` }}></div>
                       </div>
                     </div>
                   );
@@ -469,12 +497,10 @@ function AssignWorkModal({ customerId, customerName, onClose, onSuccess }: { cus
             <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Work Title *</label>
             <input required value={title} onChange={e => setTitle(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px]" />
           </div>
-
           <div>
             <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Instructions / Method</label>
             <textarea value={instructions} onChange={e => setInstructions(e.target.value)} rows={3} className="w-full px-3 py-2 border border-ink-border rounded-md text-[14px] resize-none" placeholder="What exactly should the staff do?" />
           </div>
-
           <div>
             <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Assign To Staff *</label>
             <select required value={assignedToId} onChange={e => setAssignedToId(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white">
@@ -482,7 +508,6 @@ function AssignWorkModal({ customerId, customerName, onClose, onSuccess }: { cus
               {(Array.isArray(users) ? users : ((users as any)?.data || [])).map((u: AppUser) => <option key={u.id} value={u.id}>{u.name} ({typeof u.role === 'string' ? u.role : (u.role as any)?.name || 'User'})</option>)}
             </select>
           </div>
-
           <div>
             <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Due Date</label>
             <input type="date" value={dueAt} onChange={e => setDueAt(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px]" />
