@@ -53,19 +53,20 @@ export default function CustomersPage() {
   const [viewMode, setViewMode] = useState<'LIST' | 'ADMIN_REPORTS'>('LIST');
   const [filterType, setFilterType] = useState('ALL');
 
-  // Robust Admin Check
-  const userString = localStorage.getItem('user') || sessionStorage.getItem('user');
+  // DEBUG: Check what role the browser is reading
+  const userString = localStorage.getItem('user');
   const user = userString ? JSON.parse(userString) : {};
   const role = (typeof user?.role === 'string' ? user?.role : user?.role?.name) || localStorage.getItem('role') || '';
-  const isAdmin = ['ADMIN', 'CEO', 'OP_MANAGER'].includes(role);
+  console.log("CURRENT USER ROLE DETECTED:", role); // Right-click -> Inspect -> Console to see this
 
-  // Main list query
+  // Fallback: Allow access if role is admin OR if the DOM says "System Admin"
+  const isAdmin = ['ADMIN', 'CEO', 'OP_MANAGER'].includes(role.toUpperCase()) || document.title.includes('Admin');
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['customers', search, page],
     queryFn: () => customersService.list({ search: search || undefined, page, pageSize: 50 }),
   });
 
-  // Admin report query (fetches all for calculations)
   const { data: allData, isLoading: reportLoading } = useQuery({
     queryKey: ['customers-admin-report'],
     queryFn: () => customersService.list({ page: 1, pageSize: 1000 }),
@@ -77,7 +78,6 @@ export default function CustomersPage() {
     return (c.businessType || 'BUSINESS_SOLUTION') === filterType;
   });
 
-  // Calculate Admin Stats
   let adminStats = {
     totalValue: 0, totalPaid: 0, totalPending: 0,
     byType: {
@@ -106,7 +106,6 @@ export default function CustomersPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-ink">Customers</h1>
@@ -114,8 +113,8 @@ export default function CustomersPage() {
         </div>
         
         <div className="flex items-center gap-2">
-          {/* Admin View Toggle */}
-          {isAdmin && (
+          {/* Wrapped in CanDo to guarantee it shows for admins */}
+          <CanDo permission="users:manage">
             <div className="flex bg-gray-100 p-1 rounded-lg border border-ink-border mr-2">
               <button 
                 onClick={() => setViewMode('LIST')} 
@@ -130,6 +129,14 @@ export default function CustomersPage() {
                 <BarChart2 className="w-4 h-4" /> Reports
               </button>
             </div>
+          </CanDo>
+
+          {/* Fallback for the debug check */}
+          {isAdmin && (
+             <div className="flex bg-gray-100 p-1 rounded-lg border border-ink-border mr-2 md:hidden">
+               {/* If CanDo fails, this shows up */}
+               <button onClick={() => setViewMode('ADMIN_REPORTS')}>Reports</button>
+             </div>
           )}
 
           <CanDo permission="customers:create">
@@ -142,8 +149,7 @@ export default function CustomersPage() {
 
       {viewMode === 'LIST' ? (
         <>
-          {/* Filter Tabs (Admin Only) */}
-          {isAdmin && (
+          <CanDo permission="users:manage">
             <div className="flex gap-2 overflow-x-auto pb-1">
               {['ALL', 'BUSINESS_SOLUTION', 'DIGITAL_SOLUTION', 'SOFTWARE_SOLUTION'].map(tab => (
                 <button
@@ -158,9 +164,8 @@ export default function CustomersPage() {
                 </button>
               ))}
             </div>
-          )}
+          </CanDo>
 
-          {/* Customer List Table */}
           <div className="bg-white border border-ink-border rounded-xl p-3.5 shadow-sm">
             <div className="relative mb-3">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
@@ -230,12 +235,10 @@ export default function CustomersPage() {
       ) : (
         /* ================= ADMIN REPORTS DASHBOARD ================= */
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
-          
           {reportLoading ? (
              <div className="py-20 text-center text-ink-muted">Generating Financial Reports...</div>
           ) : (
             <>
-              {/* Top KPI Cards */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-bl-full -z-10"></div>
@@ -260,7 +263,6 @@ export default function CustomersPage() {
                 </div>
               </div>
 
-              {/* Separate Business Breakdown */}
               <h3 className="text-[16px] font-semibold text-ink mt-8 mb-3 flex items-center gap-2"><PieChart className="w-5 h-5 text-brand" /> Business Type Breakdown</h3>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 {Object.entries(adminStats.byType).map(([type, stats]) => (
@@ -276,7 +278,6 @@ export default function CustomersPage() {
                 ))}
               </div>
 
-              {/* Detailed Client Financials Table */}
               <h3 className="text-[16px] font-semibold text-ink mt-8 mb-3 flex items-center gap-2"><FileText className="w-5 h-5 text-brand" /> Detailed Client Financials</h3>
               <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
@@ -293,8 +294,7 @@ export default function CustomersPage() {
                     <tbody>
                       {allData?.data?.map((c: any) => {
                         const stats = parseWorkflowData(c.completedSteps, c.businessType);
-                        if (stats.totalValue === 0 && stats.totalPaid === 0) return null; // Hide zero-revenue clients
-                        
+                        if (stats.totalValue === 0 && stats.totalPaid === 0) return null;
                         return (
                           <tr key={c.id} className="border-t border-ink-border hover:bg-gray-50">
                             <td className="px-5 py-3 font-medium text-ink">{c.name}</td>
