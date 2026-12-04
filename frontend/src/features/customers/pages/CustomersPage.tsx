@@ -10,6 +10,8 @@ import { tasksService } from '@/features/tasks/services/tasks.service';
 import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
+import { useAuth } from '@/app/providers/auth-provider';
+
 
 // ═════════════════════════════════════════════════════════════
 //  Config
@@ -201,6 +203,17 @@ export default function CustomersPage() {
   const [viewMode, setViewMode] = useState<'LIST' | 'ADMIN_REPORTS'>('LIST');
   const [filterType, setFilterType] = useState<'ALL' | BusinessType>('ALL');
 
+  // Reports + business filters are for admins only
+  const REPORT_ROLES = ['ADMIN']; // add 'CEO', 'OP_MANAGER' here if they should see it too
+  const auth: any = useAuth();
+  const authUser: any = auth?.user ?? auth;
+  const role = String(typeof authUser?.role === 'string' ? authUser.role : authUser?.role?.name ?? '').toUpperCase();
+  const canSeeReports = REPORT_ROLES.includes(role);
+
+  useEffect(() => {
+    if (!canSeeReports) { setViewMode('LIST'); setFilterType('ALL'); }
+  }, [canSeeReports]);
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['customers', 'list', search, page],
     queryFn: () => customersService.list({ search: search || undefined, page, pageSize: 50 }),
@@ -221,7 +234,7 @@ export default function CustomersPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <CanDo permission="users:manage">
+          {canSeeReports && (
             <div className="relative flex bg-gray-100 p-1 rounded-lg border border-ink-border">
               <span
                 className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md bg-white shadow-sm transition-transform duration-300 ease-out"
@@ -240,7 +253,7 @@ export default function CustomersPage() {
                 <BarChart2 className="w-4 h-4" /> Reports
               </button>
             </div>
-          </CanDo>
+          )}
 
           <CanDo permission="customers:create">
             <button onClick={() => setCreateOpen(true)} className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all shadow-sm hover:shadow">
@@ -250,9 +263,9 @@ export default function CustomersPage() {
         </div>
       </div>
 
-      {viewMode === 'LIST' ? (
+      {viewMode === 'LIST' || !canSeeReports ? (
         <div key="list" className="space-y-4 cp-fade-up">
-          <CanDo permission="users:manage">
+          {canSeeReports && (
             <div className="flex gap-2 overflow-x-auto pb-1">
               {(['ALL', ...BUSINESS_TYPES] as const).map((tab) => (
                 <button
@@ -267,7 +280,7 @@ export default function CustomersPage() {
                 </button>
               ))}
             </div>
-          </CanDo>
+          )}
 
           <div className="bg-white border border-ink-border rounded-xl p-3.5 shadow-sm">
             <div className="relative mb-3">
@@ -371,7 +384,7 @@ export default function CustomersPage() {
       {selected && <CustomerDrawer customerId={selected} onClose={() => setSelected(null)} />}
     </div>
   );
-}
+}                                                                     
 
 // ═════════════════════════════════════════════════════════════
 //  Admin Reports
