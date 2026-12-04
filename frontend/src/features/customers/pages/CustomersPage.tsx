@@ -1,6 +1,7 @@
+// Force Vercel rebuild
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, CheckCircle, Circle } from 'lucide-react';
+import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X } from 'lucide-react';
 import { customersService, Customer, CustomerDetail } from '../services/customers.service';
 import { tasksService } from '@/features/tasks/services/tasks.service';
 import { usersService, AppUser } from '@/features/users/services/users.service';
@@ -229,7 +230,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
 
           <div className="bg-white border border-ink-border rounded-xl p-5">
             <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2 mb-4">
-              <CheckCircle className="w-4 h-4 text-brand" /> Workflow Progress
+              <span className="text-brand font-bold text-lg">✓</span> Workflow Progress
             </h3>
             <div className="space-y-1">
               {workflowSteps.map((step: string) => {
@@ -241,9 +242,9 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                     className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
                   >
                     {isCompleted ? (
-                      <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
+                      <span className="text-green-500 font-bold text-lg shrink-0">✓</span>
                     ) : (
-                      <Circle className="w-5 h-5 text-gray-300 shrink-0" />
+                      <span className="text-gray-300 font-bold text-lg shrink-0">○</span>
                     )}
                     <span className={cn("text-[14px]", isCompleted ? "text-gray-400 line-through" : "text-ink")}>
                       {step}
