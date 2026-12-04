@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X } from 'lucide-react';
 import { customersService } from '../services/customers.service';
@@ -197,8 +197,12 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteText, setNoteText] = useState('');
   
-  const [paymentAmount, setPaymentAmount] = useState('');
-  const [savingPayment, setSavingPayment] = useState(false);
+  // State for Inline Payments
+  const [stepPayments, setStepPayments] = useState<Record<string, string>>({});
+  const [savingPayment, setSavingPayment] = useState<string | null>(null);
+  
+  // Local state for optimistic UI
+  const [localSteps, setLocalSteps] = useState<string[]>([]);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['customer', customerId],
@@ -212,6 +216,13 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
 
   const customerWorks = ((worksData as any)?.data || worksData || []).filter((t: any) => t.customerId === customerId);
 
+  // Sync local steps with fetched data
+  useEffect(() => {
+    if (data) {
+      setLocalSteps((data as any).completedSteps || []);
+    }
+  }, [data]);
+
   if (isLoading) return <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center"><div className="bg-white p-4 rounded">Loading...</div></div>;
   if (isError || !data) return <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center"><div className="bg-white p-4 rounded text-red-500">Error loading</div></div>;
 
@@ -223,40 +234,52 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
 
   const currentBusinessType = (data as any).businessType || 'BUSINESS_SOLUTION';
   const workflowSteps = WORKFLOWS[currentBusinessType as keyof typeof WORKFLOWS] || [];
-  const completedSteps = (data as any).completedSteps || [];
 
   const toggleStep = async (step: string) => {
     try {
-      const isCompleted = completedSteps.includes(step);
+      const isCompleted = localSteps.includes(step);
       const newSteps = isCompleted 
-        ? completedSteps.filter((s: string) => s !== step)
-        : [...completedSteps, step];
+        ? localSteps.filter((s: string) => s !== step)
+        : [...localSteps, step];
         
+      // Optimistic UI update
+      setLocalSteps(newSteps);
+      
       await customersService.update(customerId, { completedSteps: newSteps } as any);
       qc.invalidateQueries({ queryKey: ['customer', customerId] });
     } catch (error) {
       console.error("Failed to update step:", error);
-      alert("Failed to update step. Check backend console.");
+      // Revert if error
+      setLocalSteps((data as any).completedSteps || []);
+      alert("Failed to update step. Please check if the backend is running.");
     }
   };
 
-  const savePayment = async () => {
-    if (!paymentAmount) return;
-    setSavingPayment(true);
+  const saveStepPayment = async (step: string) => {
+    const amount = stepPayments[step];
+    if (!amount) return;
+    
+    setSavingPayment(step);
     try {
       const currentNotes = data.notes || '';
       const dateStr = new Date().toLocaleDateString('en-GB');
-      const newNotes = `${currentNotes}\n[${dateStr}] Payment Received: ${paymentAmount}`.trim();
+      const newNotes = `${currentNotes}\n[${dateStr}] ${step}: ₹${amount}`.trim();
       
       await customersService.update(customerId, { notes: newNotes });
       qc.invalidateQueries({ queryKey: ['customer', customerId] });
-      setPaymentAmount('');
-      alert('Payment amount recorded!');
+      
+      // Clear the input and mark step as completed
+      setStepPayments(prev => ({ ...prev, [step]: '' }));
+      if (!localSteps.includes(step)) {
+        toggleStep(step);
+      }
+      
+      alert('Payment recorded successfully!');
     } catch (error) {
       console.error(error);
       alert('Failed to save payment.');
     } finally {
-      setSavingPayment(false);
+      setSavingPayment(null);
     }
   };
 
@@ -284,46 +307,51 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
             <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2 mb-4">
               <span className="text-brand font-bold text-lg">✓</span> Workflow Progress
             </h3>
-            <div className="space-y-1">
+            <div className="space-y-2">
               {workflowSteps.map((step: string) => {
-                const isCompleted = completedSteps.includes(step);
+                const isCompleted = localSteps.includes(step);
+                const isPaymentStep = step.toLowerCase().includes('payment');
+                
                 return (
-                  <div 
-                    key={step} 
-                    onClick={() => toggleStep(step)}
-                    className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
-                  >
-                    {isCompleted ? (
-                      <span className="text-green-500 font-bold text-lg shrink-0">✓</span>
-                    ) : (
-                      <span className="text-gray-300 font-bold text-lg shrink-0">○</span>
-                    )}
-                    <span className={cn("text-[14px]", isCompleted ? "text-gray-400 line-through" : "text-ink")}>
-                      {step}
-                    </span>
+                  <div key={step} className="flex flex-col border-b border-gray-100 pb-2 last:border-0">
+                    <div className="flex items-center justify-between p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                      <div 
+                        onClick={() => toggleStep(step)}
+                        className="flex items-center gap-3 cursor-pointer flex-1"
+                      >
+                        {isCompleted ? (
+                          <span className="text-green-500 font-bold text-lg shrink-0">✓</span>
+                        ) : (
+                          <span className="text-gray-300 font-bold text-lg shrink-0">○</span>
+                        )}
+                        <span className={cn("text-[14px]", isCompleted ? "text-gray-400 line-through" : "text-ink")}>
+                          {step}
+                        </span>
+                      </div>
+
+                      {/* Inline Payment Input for Payment Steps */}
+                      {isPaymentStep && (
+                        <div className="flex items-center gap-2 ml-4">
+                          <input
+                            type="number"
+                            placeholder="Amount"
+                            value={stepPayments[step] || ''}
+                            onChange={(e) => setStepPayments(prev => ({ ...prev, [step]: e.target.value }))}
+                            className="w-24 h-8 px-2 border border-ink-border rounded-md text-[12px]"
+                          />
+                          <button
+                            onClick={() => saveStepPayment(step)}
+                            disabled={savingPayment === step || !stepPayments[step]}
+                            className="h-8 px-3 bg-brand text-white rounded-md text-[12px] font-medium disabled:opacity-50"
+                          >
+                            {savingPayment === step ? '...' : 'Add'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })}
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-ink-border">
-              <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Record Payment Amount</label>
-              <div className="flex gap-2">
-                <input 
-                  type="number" 
-                  placeholder="e.g. 5000" 
-                  value={paymentAmount} 
-                  onChange={e => setPaymentAmount(e.target.value)} 
-                  className="flex-1 h-9 px-3 border border-ink-border rounded-md text-[13px]" 
-                />
-                <button 
-                  onClick={savePayment} 
-                  disabled={savingPayment || !paymentAmount}
-                  className="h-9 px-4 bg-brand text-white rounded-md text-[13px] font-medium disabled:opacity-50"
-                >
-                  {savingPayment ? 'Saving...' : 'Save'}
-                </button>
-              </div>
             </div>
           </div>
 
