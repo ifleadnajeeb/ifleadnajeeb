@@ -46,8 +46,9 @@ function toDTO(c: any) {
     email: c.email,
     phone: c.phone,
     company: c.company,
-      serviceType: c.serviceType,
     serviceType: c.serviceType,
+    businessType: c.businessType,
+    completedSteps: c.completedSteps ?? [],
     address: c.address,
     notes: c.notes,
     tags: c.tags ?? [],
@@ -134,7 +135,8 @@ export const customerService = {
       phone: c.phone,
       company: c.company,
       serviceType: c.serviceType,
-    serviceType: c.serviceType,
+      businessType: c.businessType,
+      completedSteps: c.completedSteps ?? [],
       address: c.address,
       notes: c.notes,
       tags: c.tags ?? [],
@@ -173,6 +175,8 @@ export const customerService = {
         phone: input.phone || null,
         company: input.company,
         serviceType: input.serviceType,
+        businessType: input.businessType || 'BUSINESS_SOLUTION',
+        completedSteps: input.completedSteps || [],
         address: input.address,
         notes: input.notes,
         ownerId: input.ownerId ?? actor.id,
@@ -206,6 +210,8 @@ export const customerService = {
         phone: input.phone === '' ? null : input.phone,
         company: input.company !== undefined ? input.company : undefined,
         serviceType: input.serviceType !== undefined ? input.serviceType : undefined,
+        businessType: input.businessType !== undefined ? input.businessType : undefined,
+        completedSteps: input.completedSteps !== undefined ? { set: input.completedSteps } : undefined,
         address: input.address !== undefined ? input.address : undefined,
         notes: input.notes !== undefined ? input.notes : undefined,
         ownerId: input.ownerId !== undefined ? input.ownerId : undefined,
@@ -268,6 +274,8 @@ export const customerService = {
           phone: lead.phone ?? null,
           company: input.company ?? lead.company ?? null,
           serviceType: input.serviceType || 'Website',
+          businessType: input.businessType || 'BUSINESS_SOLUTION',
+          completedSteps: input.completedSteps || [],
           address: input.address,
           notes: input.notes ?? lead.notes,
           ownerId: lead.assignedToId ?? actor.id,
@@ -333,6 +341,5 @@ async function buildLeadScope(req: AuthRequest): Promise<any> {
     });
     return { organizationId: u.organizationId, assignedToId: { in: [u.id, ...mem.map(m => m.id)] } };
   }
-  return { organizationId: u.organizationId, assignedToId: u.id 
-};
+  return { organizationId: u.organizationId, assignedToId: u.id };
 }
