@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, CheckCircle2, Circle } from 'lucide-react';
+import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, BarChart2, LayoutList, TrendingUp, DollarSign } from 'lucide-react';
 import { customersService } from '../services/customers.service';
 import { tasksService } from '@/features/tasks/services/tasks.service';
 import { usersService, AppUser } from '@/features/users/services/users.service';
@@ -50,92 +50,229 @@ export default function CustomersPage() {
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  
+  // View states
+  const [viewMode, setViewMode] = useState<'LIST' | 'ADMIN_REPORTS'>('LIST');
+  const [filterType, setFilterType] = useState('ALL');
 
+  // Main list query (paginated)
   const { data, isLoading, error } = useQuery({
     queryKey: ['customers', search, page],
-    queryFn: () => customersService.list({ search: search || undefined, page, pageSize: 20 }),
+    queryFn: () => customersService.list({ search: search || undefined, page, pageSize: 50 }),
   });
+
+  // Admin report query (fetches all for calculations)
+  const { data: allData } = useQuery({
+    queryKey: ['customers-admin-report'],
+    queryFn: () => customersService.list({ page: 1, pageSize: 1000 }),
+    enabled: viewMode === 'ADMIN_REPORTS', // Only fetch when needed
+  });
+
+  // Filter list based on tabs
+  const displayedCustomers = (data?.data || []).filter((c: any) => {
+    if (filterType === 'ALL') return true;
+    return (c.businessType || 'BUSINESS_SOLUTION') === filterType;
+  });
+
+  // Calculate Admin Stats
+  let adminStats = {
+    totalValue: 0, totalPaid: 0, totalPending: 0,
+    byType: {
+      BUSINESS_SOLUTION: { count: 0, value: 0, paid: 0, pending: 0 },
+      DIGITAL_SOLUTION: { count: 0, value: 0, paid: 0, pending: 0 },
+      SOFTWARE_SOLUTION: { count: 0, value: 0, paid: 0, pending: 0 },
+    }
+  };
+
+  if (allData?.data) {
+    allData.data.forEach((c: any) => {
+      const stats = parseWorkflowData(c.completedSteps, c.businessType);
+      adminStats.totalValue += stats.totalValue;
+      adminStats.totalPaid += stats.totalPaid;
+      adminStats.totalPending += stats.pending;
+
+      const type = (c.businessType || 'BUSINESS_SOLUTION') as keyof typeof adminStats.byType;
+      if (adminStats.byType[type]) {
+        adminStats.byType[type].count += 1;
+        adminStats.byType[type].value += stats.totalValue;
+        adminStats.byType[type].paid += stats.totalPaid;
+        adminStats.byType[type].pending += stats.pending;
+      }
+    });
+  }
 
   return (
     <div className="space-y-4">
+      {/* Header & View Toggle */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-ink">Customers</h1>
           <p className="text-[13.5px] text-ink-muted mt-0.5">Converted leads and direct customers</p>
         </div>
-        <CanDo permission="customers:create">
-          <button onClick={() => setCreateOpen(true)} className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover">
-            <Plus className="w-4 h-4" /> New Customer
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={() => setViewMode('LIST')} 
+            className={cn("px-3 py-2 rounded-md text-[13.5px] font-medium flex items-center gap-2 transition-colors", viewMode === 'LIST' ? "bg-brand text-white" : "bg-white border text-ink hover:bg-gray-50")}
+          >
+            <LayoutList className="w-4 h-4" /> Customer List
           </button>
-        </CanDo>
+          
+          {/* Admin Only Button */}
+          <CanDo permission="reports:view">
+            <button 
+              onClick={() => setViewMode('ADMIN_REPORTS')} 
+              className={cn("px-3 py-2 rounded-md text-[13.5px] font-medium flex items-center gap-2 transition-colors", viewMode === 'ADMIN_REPORTS' ? "bg-brand text-white" : "bg-white border text-ink hover:bg-gray-50")}
+            >
+              <BarChart2 className="w-4 h-4" /> Admin Reports
+            </button>
+          </CanDo>
+
+          <CanDo permission="customers:create">
+            <button onClick={() => setCreateOpen(true)} className="ml-2 inline-flex items-center gap-2 px-4 py-2 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover">
+              <Plus className="w-4 h-4" /> New Customer
+            </button>
+          </CanDo>
+        </div>
       </div>
 
-      <div className="bg-white border border-ink-border rounded-xl p-3.5 shadow-sm">
-        <div className="relative mb-3">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
-          <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search by name, phone, email, company…" className="w-full h-10 pl-9 pr-3 border border-ink-border rounded-md text-[14px] bg-ink-bg focus:outline-none focus:border-brand focus:bg-white" />
-        </div>
-
-        {isLoading && <div className="py-12 text-center text-ink-muted text-sm">Loading…</div>}
-        {error && <div className="py-12 text-center text-danger text-sm">Failed to load customers.</div>}
-
-        {data && data.data.length === 0 && (
-          <div className="py-16 text-center">
-            <Building2 className="w-10 h-10 mx-auto text-ink-muted mb-3" />
-            <p className="text-ink-muted text-sm">No customers yet.</p>
+      {viewMode === 'LIST' ? (
+        <>
+          {/* Filter Tabs */}
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {['ALL', 'BUSINESS_SOLUTION', 'DIGITAL_SOLUTION', 'SOFTWARE_SOLUTION'].map(tab => (
+              <button
+                key={tab}
+                onClick={() => setFilterType(tab)}
+                className={cn(
+                  "px-4 py-1.5 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap",
+                  filterType === tab ? "bg-brand/10 text-brand border border-brand/20" : "bg-white border border-ink-border text-ink-muted hover:bg-gray-50"
+                )}
+              >
+                {tab === 'ALL' ? 'All Businesses' : tab.replace('_', ' ')}
+              </button>
+            ))}
           </div>
-        )}
 
-        {data && data.data.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[900px]">
-              <thead className="bg-ink-bg">
-                <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">Contact</th>
-                  <th className="px-4 py-3">Workflow</th>
-                  <th className="px-4 py-3">Payments</th>
-                  <th className="px-4 py-3">Created</th>
+          <div className="bg-white border border-ink-border rounded-xl p-3.5 shadow-sm">
+            <div className="relative mb-3">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
+              <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search by name, phone, email, company…" className="w-full h-10 pl-9 pr-3 border border-ink-border rounded-md text-[14px] bg-ink-bg focus:outline-none focus:border-brand focus:bg-white" />
+            </div>
+
+            {isLoading && <div className="py-12 text-center text-ink-muted text-sm">Loading…</div>}
+            {error && <div className="py-12 text-center text-danger text-sm">Failed to load customers.</div>}
+
+            {displayedCustomers.length === 0 && (
+              <div className="py-16 text-center">
+                <Building2 className="w-10 h-10 mx-auto text-ink-muted mb-3" />
+                <p className="text-ink-muted text-sm">No customers found for this selection.</p>
+              </div>
+            )}
+
+            {displayedCustomers.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm min-w-[900px]">
+                  <thead className="bg-ink-bg">
+                    <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
+                      <th className="px-4 py-3">Name</th>
+                      <th className="px-4 py-3">Contact</th>
+                      <th className="px-4 py-3">Workflow</th>
+                      <th className="px-4 py-3">Payments</th>
+                      <th className="px-4 py-3">Created</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayedCustomers.map((c: any) => {
+                      const { totalPaid, pending, completedCount, totalSteps } = parseWorkflowData(c.completedSteps, c.businessType);
+                      
+                      return (
+                        <tr key={c.id} onClick={() => setSelected(c.id)} className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer">
+                          <td className="px-4 py-3 font-medium text-ink">{c.name}</td>
+                          <td className="px-4 py-3 text-ink-muted">
+                            {c.phone && <div className="flex items-center gap-1 text-[12.5px]"><Phone className="w-3 h-3" />{c.phone}</div>}
+                            {c.email && <div className="flex items-center gap-1 text-[12.5px]"><Mail className="w-3 h-3" />{c.email}</div>}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[12px] font-medium text-ink">{completedCount} / {totalSteps} Steps</span>
+                              <div className="w-24 bg-gray-200 rounded-full h-1.5">
+                                <div className="bg-brand h-1.5 rounded-full" style={{ width: `${(completedCount / totalSteps) * 100}%` }}></div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            {totalPaid > 0 ? (
+                              <div className="flex flex-col">
+                                <span className="text-[12px] font-medium text-green-600">Paid: ₹{totalPaid}</span>
+                                {pending > 0 && <span className="text-[11px] text-red-500 font-medium">Pending: ₹{pending}</span>}
+                              </div>
+                            ) : (
+                              <span className="text-[12px] text-ink-muted italic">No payments</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-ink-muted">{fmtDate(c.createdAt)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        /* ADMIN REPORTS VIEW */
+        <div className="space-y-6 animate-in fade-in duration-300">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm">
+              <div className="flex items-center gap-3 mb-2 text-ink-muted">
+                <Briefcase className="w-5 h-5" /> <h3 className="font-semibold text-[14px]">Total Contract Value</h3>
+              </div>
+              <p className="text-3xl font-bold text-ink">₹{adminStats.totalValue.toLocaleString('en-IN')}</p>
+            </div>
+            <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm">
+              <div className="flex items-center gap-3 mb-2 text-green-600">
+                <TrendingUp className="w-5 h-5" /> <h3 className="font-semibold text-[14px]">Total Collected</h3>
+              </div>
+              <p className="text-3xl font-bold text-green-600">₹{adminStats.totalPaid.toLocaleString('en-IN')}</p>
+            </div>
+            <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm">
+              <div className="flex items-center gap-3 mb-2 text-red-500">
+                <DollarSign className="w-5 h-5" /> <h3 className="font-semibold text-[14px]">Total Pending</h3>
+              </div>
+              <p className="text-3xl font-bold text-red-500">₹{adminStats.totalPending.toLocaleString('en-IN')}</p>
+            </div>
+          </div>
+
+          <div className="bg-white border border-ink-border rounded-xl p-0 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-ink-border bg-gray-50">
+              <h3 className="font-semibold text-ink text-[15px]">Revenue Breakdown by Business Type</h3>
+            </div>
+            <table className="w-full text-sm">
+              <thead className="bg-white">
+                <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold border-b border-ink-border">
+                  <th className="px-5 py-3">Business Type</th>
+                  <th className="px-5 py-3">Total Clients</th>
+                  <th className="px-5 py-3">Contract Value</th>
+                  <th className="px-5 py-3">Collected</th>
+                  <th className="px-5 py-3">Pending</th>
                 </tr>
               </thead>
               <tbody>
-                {(Array.isArray(data) ? data : (data?.data || [])).map((c: any) => {
-                  const { totalPaid, pending, completedCount, totalSteps } = parseWorkflowData(c.completedSteps, c.businessType);
-                  
-                  return (
-                    <tr key={c.id} onClick={() => setSelected(c.id)} className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer">
-                      <td className="px-4 py-3 font-medium text-ink">{c.name}</td>
-                      <td className="px-4 py-3 text-ink-muted">
-                        {c.phone && <div className="flex items-center gap-1 text-[12.5px]"><Phone className="w-3 h-3" />{c.phone}</div>}
-                        {c.email && <div className="flex items-center gap-1 text-[12.5px]"><Mail className="w-3 h-3" />{c.email}</div>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[12px] font-medium text-ink">{completedCount} / {totalSteps} Steps</span>
-                          <div className="w-24 bg-gray-200 rounded-full h-1.5">
-                            <div className="bg-brand h-1.5 rounded-full" style={{ width: `${(completedCount / totalSteps) * 100}%` }}></div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        {totalPaid > 0 ? (
-                          <div className="flex flex-col">
-                            <span className="text-[12px] font-medium text-green-600">Paid: ₹{totalPaid}</span>
-                            {pending > 0 && <span className="text-[11px] text-red-500 font-medium">Pending: ₹{pending}</span>}
-                          </div>
-                        ) : (
-                          <span className="text-[12px] text-ink-muted italic">No payments</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-ink-muted">{fmtDate(c.createdAt)}</td>
-                    </tr>
-                  );
-                })}
+                {Object.entries(adminStats.byType).map(([type, stats]) => (
+                  <tr key={type} className="border-b border-ink-border last:border-0 hover:bg-gray-50">
+                    <td className="px-5 py-4 font-medium text-ink">{type.replace('_', ' ')}</td>
+                    <td className="px-5 py-4 text-ink-muted">{stats.count} customers</td>
+                    <td className="px-5 py-4 font-medium">₹{stats.value.toLocaleString('en-IN')}</td>
+                    <td className="px-5 py-4 text-green-600 font-medium">₹{stats.paid.toLocaleString('en-IN')}</td>
+                    <td className="px-5 py-4 text-red-500 font-medium">₹{stats.pending.toLocaleString('en-IN')}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {createOpen && <CreateCustomerModal open={createOpen} onClose={() => setCreateOpen(false)} onSuccess={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }} />}
       {selected && <CustomerDrawer customerId={selected} onClose={() => setSelected(null)} />}
@@ -330,7 +467,6 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
               </div>
             </div>
 
-            {/* Total Value Input */}
             <div className="flex items-center gap-2 mb-4 bg-gray-50 p-3 rounded-lg border border-gray-100">
               <label className="text-[13px] font-medium text-ink flex-1">Total Contract Value:</label>
               {totalValue > 0 ? (
