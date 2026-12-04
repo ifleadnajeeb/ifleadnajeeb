@@ -7,7 +7,7 @@ import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 
-// Moved workflows directly into this file to fix the "T is not defined" minification error
+// Embedded workflows to fix the "T is not defined" crash
 const WORKFLOWS = {
   BUSINESS_SOLUTION: [
     "Advanced Payment",
@@ -208,8 +208,8 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
     queryFn: () => tasksService.list({ pageSize: 50 }),
   });
 
-  // FIXED: Resolves the TypeScript error by safely checking if worksData is an array or object
-  const customerWorks = (Array.isArray(worksData) ? worksData : (worksData as any)?.data || []).filter((t: any) => t.customerId === customerId);
+  // Safely handles both array response and {data: []} object response
+  const customerWorks = ((worksData as any)?.data || worksData || []).filter((t: any) => t.customerId === customerId);
 
   if (isLoading) return <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center"><div className="bg-white p-4 rounded">Loading...</div></div>;
   if (isError || !data) return <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center"><div className="bg-white p-4 rounded text-red-500">Error loading</div></div>;
@@ -405,8 +405,7 @@ function AssignWorkModal({ customerId, customerName, onClose, onSuccess }: { cus
             <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Assign To Staff *</label>
             <select required value={assignedToId} onChange={e => setAssignedToId(e.target.value)} className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white">
               <option value="">— Select Employee —</option>
-              {(Array.isArray(users) ? users : (users?.data || [])).map((u: AppUser) => <option key={u.id} value={u.id}>{u.name} ({typeof u.role === 'string' ? u.role : (u.role as any)?.name || 'User'})</option>)}
-            </select>
+{(Array.isArray(users) ? users : ((users as any)?.data || [])).map((u: AppUser) => <option key={u.id} value={u.id}>{u.name} ({typeof u.role === 'string' ? u.role : (u.role as any)?.name || 'User'})</option>)}     </select>
           </div>
 
           <div>
