@@ -15,7 +15,6 @@ const WORKFLOWS = {
 
 const DIGITAL_SERVICES = ["Web Development", "Logo Design", "Marketing"];
 
-// Helper to parse the completed steps array
 function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINESS_SOLUTION') {
   let totalValue = 0;
   let totalPaid = 0;
@@ -51,30 +50,31 @@ export default function CustomersPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   
-  // View states
   const [viewMode, setViewMode] = useState<'LIST' | 'ADMIN_REPORTS'>('LIST');
   const [filterType, setFilterType] = useState('ALL');
 
-  // Main list query (paginated)
+  // Check if the current user is an Admin/CEO
+  const userString = localStorage.getItem('user');
+  const user = userString ? JSON.parse(userString) : {};
+  const role = user?.role || localStorage.getItem('role') || '';
+  const isAdmin = ['ADMIN', 'CEO', 'OP_MANAGER'].includes(role);
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['customers', search, page],
     queryFn: () => customersService.list({ search: search || undefined, page, pageSize: 50 }),
   });
 
-  // Admin report query (fetches all for calculations)
   const { data: allData } = useQuery({
     queryKey: ['customers-admin-report'],
     queryFn: () => customersService.list({ page: 1, pageSize: 1000 }),
-    enabled: viewMode === 'ADMIN_REPORTS', // Only fetch when needed
+    enabled: viewMode === 'ADMIN_REPORTS' && isAdmin,
   });
 
-  // Filter list based on tabs
   const displayedCustomers = (data?.data || []).filter((c: any) => {
     if (filterType === 'ALL') return true;
     return (c.businessType || 'BUSINESS_SOLUTION') === filterType;
   });
 
-  // Calculate Admin Stats
   let adminStats = {
     totalValue: 0, totalPaid: 0, totalPending: 0,
     byType: {
@@ -103,32 +103,33 @@ export default function CustomersPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header & View Toggle */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-ink">Customers</h1>
           <p className="text-[13.5px] text-ink-muted mt-0.5">Converted leads and direct customers</p>
         </div>
+        
         <div className="flex items-center gap-2">
-          <button 
-            onClick={() => setViewMode('LIST')} 
-            className={cn("px-3 py-2 rounded-md text-[13.5px] font-medium flex items-center gap-2 transition-colors", viewMode === 'LIST' ? "bg-brand text-white" : "bg-white border text-ink hover:bg-gray-50")}
-          >
-            <LayoutList className="w-4 h-4" /> Customer List
-          </button>
-          
-          {/* Admin Only Button */}
-          <CanDo permission="reports:view">
-            <button 
-              onClick={() => setViewMode('ADMIN_REPORTS')} 
-              className={cn("px-3 py-2 rounded-md text-[13.5px] font-medium flex items-center gap-2 transition-colors", viewMode === 'ADMIN_REPORTS' ? "bg-brand text-white" : "bg-white border text-ink hover:bg-gray-50")}
-            >
-              <BarChart2 className="w-4 h-4" /> Admin Reports
-            </button>
-          </CanDo>
+          {/* Only show View Toggle to Admins */}
+          {isAdmin && (
+            <>
+              <button 
+                onClick={() => setViewMode('LIST')} 
+                className={cn("px-3 py-2 rounded-md text-[13.5px] font-medium flex items-center gap-2 transition-colors", viewMode === 'LIST' ? "bg-brand text-white" : "bg-white border text-ink hover:bg-gray-50")}
+              >
+                <LayoutList className="w-4 h-4" /> Customer List
+              </button>
+              <button 
+                onClick={() => setViewMode('ADMIN_REPORTS')} 
+                className={cn("px-3 py-2 rounded-md text-[13.5px] font-medium flex items-center gap-2 transition-colors", viewMode === 'ADMIN_REPORTS' ? "bg-brand text-white" : "bg-white border text-ink hover:bg-gray-50")}
+              >
+                <BarChart2 className="w-4 h-4" /> Admin Reports
+              </button>
+            </>
+          )}
 
           <CanDo permission="customers:create">
-            <button onClick={() => setCreateOpen(true)} className="ml-2 inline-flex items-center gap-2 px-4 py-2 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover">
+            <button onClick={() => setCreateOpen(true)} className={cn("inline-flex items-center gap-2 px-4 py-2 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover", isAdmin ? "ml-2" : "")}>
               <Plus className="w-4 h-4" /> New Customer
             </button>
           </CanDo>
@@ -137,21 +138,23 @@ export default function CustomersPage() {
 
       {viewMode === 'LIST' ? (
         <>
-          {/* Filter Tabs */}
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {['ALL', 'BUSINESS_SOLUTION', 'DIGITAL_SOLUTION', 'SOFTWARE_SOLUTION'].map(tab => (
-              <button
-                key={tab}
-                onClick={() => setFilterType(tab)}
-                className={cn(
-                  "px-4 py-1.5 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap",
-                  filterType === tab ? "bg-brand/10 text-brand border border-brand/20" : "bg-white border border-ink-border text-ink-muted hover:bg-gray-50"
-                )}
-              >
-                {tab === 'ALL' ? 'All Businesses' : tab.replace('_', ' ')}
-              </button>
-            ))}
-          </div>
+          {/* Only show Filter Tabs to Admins */}
+          {isAdmin && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {['ALL', 'BUSINESS_SOLUTION', 'DIGITAL_SOLUTION', 'SOFTWARE_SOLUTION'].map(tab => (
+                <button
+                  key={tab}
+                  onClick={() => setFilterType(tab)}
+                  className={cn(
+                    "px-4 py-1.5 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap",
+                    filterType === tab ? "bg-brand/10 text-brand border border-brand/20" : "bg-white border border-ink-border text-ink-muted hover:bg-gray-50"
+                  )}
+                >
+                  {tab === 'ALL' ? 'All Businesses' : tab.replace('_', ' ')}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="bg-white border border-ink-border rounded-xl p-3.5 shadow-sm">
             <div className="relative mb-3">
@@ -165,7 +168,7 @@ export default function CustomersPage() {
             {displayedCustomers.length === 0 && (
               <div className="py-16 text-center">
                 <Building2 className="w-10 h-10 mx-auto text-ink-muted mb-3" />
-                <p className="text-ink-muted text-sm">No customers found for this selection.</p>
+                <p className="text-ink-muted text-sm">No customers found.</p>
               </div>
             )}
 
