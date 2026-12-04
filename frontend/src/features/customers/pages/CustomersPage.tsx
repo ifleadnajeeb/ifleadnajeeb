@@ -1,13 +1,38 @@
-// Force Vercel rebuild
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X } from 'lucide-react';
-import { customersService, Customer, CustomerDetail } from '../services/customers.service';
+import { customersService } from '../services/customers.service';
 import { tasksService } from '@/features/tasks/services/tasks.service';
 import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
-import { WORKFLOWS, DIGITAL_SERVICES } from '@/workflows';
+
+// Moved workflows directly into this file to fix the "T is not defined" minification error
+const WORKFLOWS = {
+  BUSINESS_SOLUTION: [
+    "Advanced Payment",
+    "Details Collecting",
+    "Drafting",
+    "Balance Payment",
+    "Work Complete"
+  ],
+  DIGITAL_SOLUTION: [
+    "Advance Payment",
+    "Service Selection",
+    "Work In Progress",
+    "Balance Payment",
+    "Work Complete"
+  ],
+  SOFTWARE_SOLUTION: [
+    "Advance Payment",
+    "Work Start",
+    "After Work",
+    "Balance Payment",
+    "Project Delivered"
+  ]
+};
+
+const DIGITAL_SERVICES = ["Web Development", "Logo Design", "Marketing"];
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-GB');
@@ -183,7 +208,8 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
     queryFn: () => tasksService.list({ pageSize: 50 }),
   });
 
-  const customerWorks = worksData?.data?.filter((t: any) => t.customerId === customerId) || [];
+  // FIXED: Resolves the TypeScript error by safely checking if worksData is an array or object
+  const customerWorks = (Array.isArray(worksData) ? worksData : (worksData as any)?.data || []).filter((t: any) => t.customerId === customerId);
 
   if (isLoading) return <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center"><div className="bg-white p-4 rounded">Loading...</div></div>;
   if (isError || !data) return <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center"><div className="bg-white p-4 rounded text-red-500">Error loading</div></div>;
