@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, BarChart2,
   LayoutList, TrendingUp, IndianRupee, PieChart, Check, Wallet, Clock, CalendarDays,
-  AlertCircle, Percent, Zap, RotateCcw, Receipt, Trash2, TrendingDown,
+  AlertCircle, Percent, Zap, RotateCcw, Receipt, Trash2, TrendingDown, ChevronLeft, ChevronRight, Calendar,
 } from 'lucide-react';
 import { customersService } from '../services/customers.service';
 import { tasksService } from '@/features/tasks/services/tasks.service';
@@ -24,6 +24,8 @@ type BusinessType = keyof typeof WORKFLOWS;
 const BUSINESS_TYPES = Object.keys(WORKFLOWS) as BusinessType[];
 const DIGITAL_SERVICES = ['Web Development', 'Logo Design', 'Marketing'];
 const TOTAL_KEY = 'Total Project Value|';
+const START_KEY = 'Work Start Date|'; // "Work Start Date|2026-12-05"
+const END_KEY = 'Work End Date|';     // "Work End Date|2026-12-20"
 
 const TYPE_LABEL: Record<string, string> = {
   BUSINESS_SOLUTION: 'Business Solution',
@@ -73,22 +75,34 @@ function fmtDate(iso?: string) {
 /**
  * completedSteps storage format (unchanged, backwards compatible):
  *   "Total Project Value|50000"  → contract value
- *   "Advance Payment|20000"      → payment step done with amount
+ *   "Advance Payment|20000"      → payment step done with amount (older entries, no date)
+ *   "Advance Payment|20000|2026-12-05" → payment step done with amount + payment date
  *   "Drafting"                   → normal step done
+ *   "Work Start Date|2026-12-05" / "Work End Date|2026-12-20" → work schedule
  */
+type Payment = { step: string; amount: number; date: string };
+
 function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINESS_SOLUTION') {
   let totalValue = 0;
   let totalPaid = 0;
-  const stepMap: Record<string, { completed: boolean; amount?: number }> = {};
+  const stepMap: Record<string, { completed: boolean; amount?: number; date?: string }> = {};
+  const payments: Payment[] = [];
+  let startDate = '';
+  let endDate = '';
 
   (steps || []).forEach((s) => {
-    if (s.startsWith(TOTAL_KEY)) {
+    if (s.startsWith(START_KEY)) {
+      startDate = s.slice(START_KEY.length);
+    } else if (s.startsWith(END_KEY)) {
+      endDate = s.slice(END_KEY.length);
+    } else if (s.startsWith(TOTAL_KEY)) {
       totalValue = Number(s.split('|')[1]) || 0;
     } else if (s.includes('|')) {
-      const [name, amt] = s.split('|');
+      const [name, amt, date] = s.split('|');
       const amount = Number(amt) || 0;
-      stepMap[name] = { completed: true, amount };
+      stepMap[name] = { completed: true, amount, date: date || '' };
       totalPaid += amount;
+      if (amount > 0) payments.push({ step: name, amount, date: date || '' });
     } else {
       stepMap[s] = { completed: true };
     }
@@ -103,7 +117,9 @@ function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINES
   let payStatus: 'NOT_SET' | 'UNPAID' | 'PARTIAL' | 'PAID' = 'NOT_SET';
   if (totalValue > 0) payStatus = totalPaid <= 0 ? 'UNPAID' : pending <= 0 ? 'PAID' : 'PARTIAL';
 
-  return { totalValue, totalPaid, pending, stepMap, totalSteps, completedCount, collectedPct, payStatus };
+  const workDone = !!stepMap[flow[flow.length - 1]]?.completed;
+
+  return { totalValue, totalPaid, pending, stepMap, payments, totalSteps, completedCount, collectedPct, payStatus, startDate, endDate, workDone };
 }
 
 /** The list API caps pageSize at 100 — fetch every page so reports include all customers. */
@@ -188,6 +204,23 @@ const todayISO = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+// ─── Month helpers (monthly reports) ───
+/** ISO timestamp → local "yyyy-mm-dd" */
+const isoDay = (iso?: string) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const monthKeyOf = (day: string) => (day || '').slice(0, 7); // "yyyy-mm"
+const monthLabel = (key: string, short = false) => {
+  const [y, m] = key.split('-').map(Number);
+  if (!y || !m) return key;
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: short ? 'short' : 'long', year: 'numeric' });
+};
+const zeroByType = () => Object.fromEntries(BUSINESS_TYPES.map((t) => [t, 0])) as Record<BusinessType, number>;
+const sumByType = (r: Record<BusinessType, number>) => BUSINESS_TYPES.reduce((a, t) => a + r[t], 0);
+
 // ═════════════════════════════════════════════════════════════
 //  Animated UI primitives
 // ═════════════════════════════════════════════════════════════
@@ -246,6 +279,29 @@ function PayStatusBadge({ status }: { status: string }) {
   };
   const [label, cls] = map[status] || map.NOT_SET;
   return <span className={cn('inline-flex px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap', cls)}>{label}</span>;
+}
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+
+/** Start / end dates with a status tag (Completed, Overdue, days left, starts in…) */
+function WorkDates({ start, end, done }: { start: string; end: string; done: boolean }) {
+  if (!start && !end) return <span className="text-[12px] text-ink-muted italic">Not set</span>;
+  const today = todayISO();
+  let tag: [string, string] | null = null;
+  if (done) tag = ['Completed', 'bg-green-50 text-green-700 border-green-200'];
+  else if (end && end < today) tag = [`Overdue ${daysBetween(end, today)}d`, 'bg-red-50 text-red-600 border-red-200'];
+  else if (start && start > today) tag = [`Starts in ${daysBetween(today, start)}d`, 'bg-gray-50 text-ink-muted border-gray-200'];
+  else if (end) {
+    const left = daysBetween(today, end);
+    tag = [left === 0 ? 'Due today' : `${left}d left`, left <= 3 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200'];
+  }
+  return (
+    <div className="flex flex-col gap-0.5 text-[12px] whitespace-nowrap">
+      <span className="text-ink"><span className="text-ink-muted">Start:</span> {start ? fmtDate(start) : '—'}</span>
+      <span className="text-ink"><span className="text-ink-muted">End:</span> {end ? fmtDate(end) : '—'}</span>
+      {tag && <span className={cn('self-start mt-0.5 px-1.5 py-0.5 rounded-full border text-[10.5px] font-medium', tag[1])}>{tag[0]}</span>}
+    </div>
+  );
 }
 
 function SkeletonRows({ rows = 5 }: { rows?: number }) {
@@ -379,7 +435,7 @@ export default function CustomersPage() {
 
             {!isLoading && displayedCustomers.length > 0 && (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm min-w-[960px]">
+                <table className="w-full text-sm min-w-[1100px]">
                   <thead className="bg-ink-bg">
                     <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
                       <th className="px-4 py-3">Name</th>
@@ -387,6 +443,7 @@ export default function CustomersPage() {
                       <th className="px-4 py-3">Business</th>
                       <th className="px-4 py-3">Workflow</th>
                       <th className="px-4 py-3">Payments</th>
+                      <th className="px-4 py-3">Work Dates</th>
                       <th className="px-4 py-3">Created</th>
                     </tr>
                   </thead>
@@ -427,6 +484,7 @@ export default function CustomersPage() {
                               <span className="text-[12px] text-ink-muted italic">No payments</span>
                             )}
                           </td>
+                          <td className="px-4 py-3"><WorkDates start={s.startDate} end={s.endDate} done={s.workDone} /></td>
                           <td className="px-4 py-3 text-ink-muted">{fmtDate(c.createdAt)}</td>
                         </tr>
                       );
@@ -549,6 +607,7 @@ function AddExpenseModal({ userName, onClose, onSuccess }: { userName: string; o
 function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void }) {
   const [reportType, setReportType] = useState<'ALL' | BusinessType>('ALL');
   const [reportSearch, setReportSearch] = useState('');
+  const [month, setMonth] = useState<string>('ALL'); // 'ALL' or 'yyyy-mm'
 
   const { data: allCustomers, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['customers', 'report-all'],
@@ -571,12 +630,6 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
     } catch { window.alert('Could not delete the expense. Please try again.'); } finally { setDeletingId(null); }
   };
 
-  const expenseByType = useMemo(() => {
-    const out = Object.fromEntries(BUSINESS_TYPES.map((t) => [t, 0])) as Record<BusinessType, number>;
-    expenses.forEach((e) => { out[e.businessType] += e.amount; });
-    return out;
-  }, [expenses]);
-  const totalExpenses = BUSINESS_TYPES.reduce((a, t) => a + expenseByType[t], 0);
 
   const stats = useMemo(() => {
     const out = {
@@ -602,10 +655,67 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
     return out;
   }, [allCustomers]);
 
+  // Every payment of every client, with its date (older payments without a date use the client's created date)
+  const allPayments = useMemo(() => {
+    const out: { step: string; amount: number; date: string; dated: boolean; customerId: string; name: string; type: BusinessType }[] = [];
+    (allCustomers || []).forEach((c: any) => {
+      const t = typeOf(c);
+      parseWorkflowData(c.completedSteps, t).payments.forEach((p) => {
+        out.push({ ...p, date: p.date || isoDay(c.createdAt), dated: !!p.date, customerId: c.id, name: c.name, type: t });
+      });
+    });
+    return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }, [allCustomers]);
+
+  // Month-wise summary (newest month first)
+  const monthly = useMemo(() => {
+    const map: Record<string, { collected: Record<BusinessType, number>; expenses: Record<BusinessType, number>; payments: number; newClients: number }> = {};
+    const get = (k: string) => {
+      if (!map[k]) map[k] = { collected: zeroByType(), expenses: zeroByType(), payments: 0, newClients: 0 };
+      return map[k];
+    };
+    allPayments.forEach((p) => { if (p.date) { const m = get(monthKeyOf(p.date)); m.collected[p.type] += p.amount; m.payments += 1; } });
+    expenses.forEach((e) => { if (e.date) get(monthKeyOf(e.date)).expenses[e.businessType] += e.amount; });
+    (allCustomers || []).forEach((c: any) => { const d = isoDay(c.createdAt); if (d) get(monthKeyOf(d)).newClients += 1; });
+    get(monthKeyOf(todayISO())); // always show the current month
+    return Object.entries(map)
+      .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+      .map(([key, v]) => ({ key, ...v, totalCollected: sumByType(v.collected), totalExpenses: sumByType(v.expenses) }));
+  }, [allPayments, expenses, allCustomers]);
+
+  const isAll = month === 'ALL';
+  const inMonth = (day: string) => isAll || monthKeyOf(day) === month;
+  const periodName = isAll ? 'All Time' : monthLabel(month);
+  const monthKeys = monthly.map((m) => m.key);
+  const monthIdx = monthKeys.indexOf(month);
+  const olderMonth = isAll ? monthKeys[0] : monthKeys[monthIdx + 1];
+  const newerMonth = isAll ? undefined : monthKeys[monthIdx - 1];
+
+  // Figures for the selected period (all time or one month)
+  const periodExpenseList = expenses.filter((e) => inMonth(e.date));
+  const periodByType = Object.fromEntries(BUSINESS_TYPES.map((t) => {
+    const newClients = stats.rows.filter((r) => r._type === t && (isAll || monthKeyOf(isoDay(r.createdAt)) === month));
+    return [t, {
+      count: newClients.length,
+      value: newClients.reduce((a, r) => a + r._s.totalValue, 0),
+      paid: allPayments.filter((p) => p.type === t && inMonth(p.date)).reduce((a, p) => a + p.amount, 0),
+      pending: stats.byType[t].pending,
+      expenses: periodExpenseList.filter((e) => e.businessType === t).reduce((a, e) => a + e.amount, 0),
+    }];
+  })) as Record<BusinessType, { count: number; value: number; paid: number; pending: number; expenses: number }>;
+  const periodValue = BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].value, 0);
+  const periodClients = BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].count, 0);
+  const periodPaid = BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].paid, 0);
+  const periodExpenses = BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].expenses, 0);
+  const periodPayments = allPayments.filter((p) => inMonth(p.date) && (reportType === 'ALL' || p.type === reportType));
+  const monthClientIds = new Set(allPayments.filter((p) => inMonth(p.date)).map((p) => p.customerId));
+  const maxMonthCollected = Math.max(1, ...monthly.map((m) => m.totalCollected));
+
   const collectionRate = stats.totalValue > 0 ? (stats.totalPaid / stats.totalValue) * 100 : 0;
-  const netProfit = stats.totalPaid - totalExpenses;
+  const netProfit = periodPaid - periodExpenses;
   const rows = stats.rows.filter((r) =>
     (reportType === 'ALL' || r._type === reportType) &&
+    (isAll || monthClientIds.has(r.id) || monthKeyOf(isoDay(r.createdAt)) === month) &&
     (!reportSearch || String(r.name).toLowerCase().includes(reportSearch.toLowerCase())),
   );
 
@@ -634,20 +744,59 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
   }
 
   const kpis = [
-    { label: 'Total Gross Value', value: stats.totalValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${stats.clients} clients` },
-    { label: 'Total Amount Collected', value: stats.totalPaid, icon: TrendingUp, tone: 'text-green-600', iconTone: 'text-green-600', bg: 'bg-green-50', sub: `${stats.fullyPaid} fully paid` },
-    { label: 'Total Pending Balance', value: stats.totalPending, icon: IndianRupee, tone: 'text-red-500', iconTone: 'text-red-500', bg: 'bg-red-50', sub: `${stats.clients - stats.fullyPaid} with balance / not set` },
-    { label: 'Total Expenses', value: totalExpenses, icon: TrendingDown, tone: 'text-orange-600', iconTone: 'text-orange-600', bg: 'bg-orange-50', sub: `${expenses.length} expense entries` },
-    { label: 'Net Profit', value: netProfit, icon: Wallet, tone: netProfit >= 0 ? 'text-emerald-700' : 'text-red-600', iconTone: 'text-emerald-700', bg: 'bg-emerald-50', sub: 'Collected − Expenses' },
+    isAll
+      ? { label: 'Total Gross Value', value: stats.totalValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${stats.clients} clients` }
+      : { label: 'New Contracts Value', value: periodValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${periodClients} new clients this month` },
+    { label: isAll ? 'Total Amount Collected' : 'Collected This Month', value: periodPaid, icon: TrendingUp, tone: 'text-green-600', iconTone: 'text-green-600', bg: 'bg-green-50', sub: isAll ? `${stats.fullyPaid} fully paid` : `${allPayments.filter((p) => inMonth(p.date)).length} payments received` },
+    { label: 'Total Pending Balance', value: stats.totalPending, icon: IndianRupee, tone: 'text-red-500', iconTone: 'text-red-500', bg: 'bg-red-50', sub: isAll ? `${stats.clients - stats.fullyPaid} with balance / not set` : 'All clients, as of today' },
+    { label: isAll ? 'Total Expenses' : 'Expenses This Month', value: periodExpenses, icon: TrendingDown, tone: 'text-orange-600', iconTone: 'text-orange-600', bg: 'bg-orange-50', sub: `${periodExpenseList.length} expense entries` },
+    { label: isAll ? 'Net Profit' : 'Profit This Month', value: netProfit, icon: Wallet, tone: netProfit >= 0 ? 'text-emerald-700' : 'text-red-600', iconTone: 'text-emerald-700', bg: 'bg-emerald-50', sub: 'Collected − Expenses' },
   ];
-  const visibleExpenses = expenses.filter((e) => reportType === 'ALL' || e.businessType === reportType);
+  const visibleExpenses = periodExpenseList.filter((e) => reportType === 'ALL' || e.businessType === reportType);
 
   return (
     <div className="space-y-6">
+      {/* Month selector */}
+      <div className="bg-white border border-ink-border rounded-xl p-3 shadow-sm flex items-center justify-between flex-wrap gap-3 cp-fade-up">
+        <div className="flex items-center gap-2">
+          <Calendar className="w-5 h-5 text-brand" />
+          <span className="text-[14px] font-semibold text-ink">Report period:</span>
+          <span key={month} className="text-[14px] font-bold text-brand cp-fade">{periodName}</span>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => olderMonth && setMonth(olderMonth)}
+            disabled={!olderMonth}
+            title="Previous month"
+            className="w-9 h-9 rounded-md border border-ink-border flex items-center justify-center text-ink-muted hover:bg-gray-50 disabled:opacity-40"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <select
+            value={month}
+            onChange={(e) => setMonth(e.target.value)}
+            className="h-9 px-3 border border-ink-border rounded-md text-[13px] bg-white focus:outline-none focus:border-brand"
+          >
+            <option value="ALL">All Time</option>
+            {monthKeys.map((k) => <option key={k} value={k}>{monthLabel(k)}</option>)}
+          </select>
+          <button
+            onClick={() => newerMonth && setMonth(newerMonth)}
+            disabled={!newerMonth}
+            title="Next month"
+            className="w-9 h-9 rounded-md border border-ink-border flex items-center justify-center text-ink-muted hover:bg-gray-50 disabled:opacity-40"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <button onClick={() => setMonth(monthKeyOf(todayISO()))} className={cn('h-9 px-3 rounded-md text-[13px] font-medium border transition-all', month === monthKeyOf(todayISO()) ? 'bg-brand text-white border-brand' : 'border-ink-border text-ink-muted hover:bg-gray-50')}>This Month</button>
+          <button onClick={() => setMonth('ALL')} className={cn('h-9 px-3 rounded-md text-[13px] font-medium border transition-all', isAll ? 'bg-brand text-white border-brand' : 'border-ink-border text-ink-muted hover:bg-gray-50')}>All Time</button>
+        </div>
+      </div>
+
       {/* KPI cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         {kpis.map((k, i) => (
-          <div key={k.label} className="group bg-white border border-ink-border rounded-xl p-5 shadow-sm relative overflow-hidden hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up" style={{ animationDelay: `${i * 80}ms` }}>
+          <div key={`${k.label}-${month}`} className="group bg-white border border-ink-border rounded-xl p-5 shadow-sm relative overflow-hidden hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up" style={{ animationDelay: `${i * 80}ms` }}>
             <div className={cn('absolute -top-6 -right-6 w-28 h-28 rounded-full transition-transform duration-500 group-hover:scale-125', k.bg)} />
             <div className="relative">
               <div className={cn('flex items-center gap-2.5 mb-2', k.iconTone)}>
@@ -664,7 +813,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
       {/* Collection rate */}
       <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm cp-fade-up" style={{ animationDelay: '240ms' }}>
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><Percent className="w-4 h-4 text-brand" /> Overall Collection Rate</h3>
+          <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><Percent className="w-4 h-4 text-brand" /> Overall Collection Rate <span className="text-[11px] font-normal text-ink-muted">(all time)</span></h3>
           <div className="flex items-center gap-3">
             {isFetching && <span className="text-[11px] text-ink-muted">Refreshing…</span>}
             <span className="text-[15px] font-bold text-green-600">{collectionRate.toFixed(1)}%</span>
@@ -679,16 +828,17 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
 
       {/* Business type breakdown */}
       <div>
-        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2"><PieChart className="w-5 h-5 text-brand" /> Business Type Breakdown</h3>
+        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2"><PieChart className="w-5 h-5 text-brand" /> Business Type Breakdown <span className="text-[12px] font-medium text-ink-muted">— {periodName}</span></h3>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {BUSINESS_TYPES.map((type, i) => {
-            const s = stats.byType[type];
-            const pct = s.value > 0 ? (s.paid / s.value) * 100 : 0;
-            const exp = expenseByType[type];
+            const s = periodByType[type];
+            const all = stats.byType[type];
+            const pct = all.value > 0 ? (all.paid / all.value) * 100 : 0;
+            const exp = s.expenses;
             const profit = s.paid - exp;
             return (
               <button
-                key={type}
+                key={`${type}-${month}`}
                 onClick={() => setReportType(reportType === type ? 'ALL' : type)}
                 className={cn(
                   'text-left bg-white border rounded-xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up',
@@ -701,18 +851,18 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
                   <span className="text-[11px] text-ink-muted">{reportType === type ? 'Filtering ✓' : 'Click to filter'}</span>
                 </div>
                 <div className="space-y-2 text-[13px]">
-                  <div className="flex justify-between"><span className="text-ink-muted">Total Clients</span><span className="font-semibold">{s.count}</span></div>
-                  <div className="flex justify-between"><span className="text-ink-muted">Contract Value</span><Money value={s.value} className="font-semibold" /></div>
-                  <div className="flex justify-between text-green-600"><span>Collected</span><Money value={s.paid} className="font-semibold" /></div>
-                  <div className="flex justify-between text-red-500"><span>Pending</span><Money value={s.pending} className="font-semibold" /></div>
-                  <div className="flex justify-between text-orange-600"><span>Expenses</span><Money value={exp} className="font-semibold" /></div>
+                  <div className="flex justify-between"><span className="text-ink-muted">{isAll ? 'Total Clients' : 'New Clients'}</span><span className="font-semibold">{s.count}</span></div>
+                  <div className="flex justify-between"><span className="text-ink-muted">{isAll ? 'Contract Value' : 'New Contract Value'}</span><Money value={s.value} className="font-semibold" /></div>
+                  <div className="flex justify-between text-green-600"><span>{isAll ? 'Collected' : 'Collected this month'}</span><Money value={s.paid} className="font-semibold" /></div>
+                  <div className="flex justify-between text-red-500"><span>Pending {!isAll && <span className="text-[10.5px] text-ink-muted">(as of today)</span>}</span><Money value={s.pending} className="font-semibold" /></div>
+                  <div className="flex justify-between text-orange-600"><span>{isAll ? 'Expenses' : 'Expenses this month'}</span><Money value={exp} className="font-semibold" /></div>
                   <div className={cn('flex justify-between pt-2 border-t border-dashed border-ink-border font-bold', profit >= 0 ? 'text-emerald-700' : 'text-red-600')}>
                     <span>Profit</span><span>{profit < 0 && '−'}<Money value={Math.abs(profit)} /></span>
                   </div>
                 </div>
                 <div className="mt-3">
                   <AnimatedBar pct={pct} className="bg-green-500" />
-                  <div className="text-[11px] text-ink-muted mt-1 text-right">{pct.toFixed(0)}% collected</div>
+                  <div className="text-[11px] text-ink-muted mt-1 text-right">{pct.toFixed(0)}% collected (all time)</div>
                 </div>
               </button>
             );
@@ -720,11 +870,126 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
         </div>
       </div>
 
+      {/* Month-wise report */}
+      <div>
+        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2">
+          <CalendarDays className="w-5 h-5 text-brand" /> Month-wise Report
+          <span className="text-[12px] font-normal text-ink-muted">Click a month to see its details</span>
+        </h3>
+        <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[980px]">
+              <thead className="bg-ink-bg">
+                <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
+                  <th className="px-4 py-3">Month</th>
+                  {BUSINESS_TYPES.map((t) => <th key={t} className="px-4 py-3 text-right">{TYPE_LABEL[t].split(' ')[0]}</th>)}
+                  <th className="px-4 py-3 text-green-600">Total Collected</th>
+                  <th className="px-4 py-3 text-right text-orange-600">Expenses</th>
+                  <th className="px-4 py-3 text-right">Profit</th>
+                  <th className="px-4 py-3 text-right">Payments</th>
+                  <th className="px-4 py-3 text-right">New Clients</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthly.map((m, i) => {
+                  const profit = m.totalCollected - m.totalExpenses;
+                  const active = month === m.key;
+                  return (
+                    <tr
+                      key={m.key}
+                      onClick={() => setMonth(active ? 'ALL' : m.key)}
+                      className={cn('border-t border-ink-border cursor-pointer transition-colors cp-fade-up', active ? 'bg-brand-light/60' : 'hover:bg-brand-light/30')}
+                      style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
+                    >
+                      <td className="px-4 py-3 font-medium text-ink whitespace-nowrap">
+                        {monthLabel(m.key)}
+                        {m.key === monthKeyOf(todayISO()) && <span className="ml-2 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-brand/10 text-brand">Current</span>}
+                      </td>
+                      {BUSINESS_TYPES.map((t) => (
+                        <td key={t} className="px-4 py-3 text-right text-ink-muted">{m.collected[t] > 0 ? inr(m.collected[t]) : '—'}</td>
+                      ))}
+                      <td className="px-4 py-3 w-48">
+                        <div className="font-semibold text-green-600">{inr(m.totalCollected)}</div>
+                        <AnimatedBar pct={(m.totalCollected / maxMonthCollected) * 100} className="bg-green-500" height="h-1" />
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium text-orange-600">{inr(m.totalExpenses)}</td>
+                      <td className={cn('px-4 py-3 text-right font-bold', profit >= 0 ? 'text-emerald-700' : 'text-red-600')}>{profit < 0 ? '−' : ''}{inr(Math.abs(profit))}</td>
+                      <td className="px-4 py-3 text-right text-ink-muted">{m.payments}</td>
+                      <td className="px-4 py-3 text-right text-ink-muted">{m.newClients}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot className="bg-ink-bg border-t border-ink-border font-semibold text-[13px]">
+                <tr>
+                  <td className="px-4 py-3">Total</td>
+                  {BUSINESS_TYPES.map((t) => <td key={t} className="px-4 py-3 text-right">{inr(monthly.reduce((a, m) => a + m.collected[t], 0))}</td>)}
+                  <td className="px-4 py-3 text-green-600">{inr(monthly.reduce((a, m) => a + m.totalCollected, 0))}</td>
+                  <td className="px-4 py-3 text-right text-orange-600">{inr(monthly.reduce((a, m) => a + m.totalExpenses, 0))}</td>
+                  <td className="px-4 py-3 text-right">{inr(monthly.reduce((a, m) => a + m.totalCollected - m.totalExpenses, 0))}</td>
+                  <td className="px-4 py-3 text-right">{monthly.reduce((a, m) => a + m.payments, 0)}</td>
+                  <td className="px-4 py-3 text-right">{monthly.reduce((a, m) => a + m.newClients, 0)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Payments received in the period */}
+      <div>
+        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2">
+          <IndianRupee className="w-5 h-5 text-brand" /> Payments Received — {periodName}
+          {reportType !== 'ALL' && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">{TYPE_LABEL[reportType]}</span>}
+          <span className="ml-auto text-[13px] font-semibold text-green-600">{inr(periodPayments.reduce((a, p) => a + p.amount, 0))}</span>
+        </h3>
+        <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+            <table className="w-full text-sm min-w-[760px]">
+              <thead className="bg-ink-bg sticky top-0">
+                <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
+                  <th className="px-5 py-3">Date</th>
+                  <th className="px-5 py-3">Client</th>
+                  <th className="px-5 py-3">Business</th>
+                  <th className="px-5 py-3">Payment Step</th>
+                  <th className="px-5 py-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {periodPayments.length === 0 && (
+                  <tr><td colSpan={5} className="px-5 py-10 text-center text-ink-muted">No payments received in {periodName}.</td></tr>
+                )}
+                {periodPayments.map((p, i) => (
+                  <tr
+                    key={`${p.customerId}-${p.step}`}
+                    onClick={() => onOpenCustomer(p.customerId)}
+                    className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up"
+                    style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}
+                  >
+                    <td className="px-5 py-3 text-ink-muted whitespace-nowrap" title={p.dated ? '' : 'Payment date was not recorded — showing the client created date'}>
+                      {fmtDate(p.date)}{!p.dated && <span className="text-amber-500"> *</span>}
+                    </td>
+                    <td className="px-5 py-3 font-medium text-ink">{p.name}</td>
+                    <td className="px-5 py-3"><TypeBadge type={p.type} /></td>
+                    <td className="px-5 py-3 text-ink-muted">{p.step}</td>
+                    <td className="px-5 py-3 text-right font-semibold text-green-600 whitespace-nowrap">{inr(p.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {periodPayments.some((p) => !p.dated) && (
+          <p className="text-[11.5px] text-ink-muted mt-1.5"><span className="text-amber-500">*</span> Old payment saved before dates were tracked — the client's created date is used instead.</p>
+        )}
+      </div>
+
       {/* Detailed table */}
       <div>
         <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
           <h3 className="text-[16px] font-semibold text-ink flex items-center gap-2">
             <FileText className="w-5 h-5 text-brand" /> Detailed Client Financials
+            {!isAll && <span className="text-[12px] font-medium text-ink-muted">— clients with activity in {periodName}</span>}
             {reportType !== 'ALL' && (
               <button onClick={() => setReportType('ALL')} className="ml-1 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">
                 {TYPE_LABEL[reportType]} <X className="w-3 h-3" />
@@ -739,7 +1004,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
 
         <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[900px]">
+            <table className="w-full text-sm min-w-[1040px]">
               <thead className="bg-ink-bg">
                 <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
                   <th className="px-5 py-3">Client Name</th>
@@ -749,11 +1014,12 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
                   <th className="px-5 py-3 text-red-500">Pending Amount</th>
                   <th className="px-5 py-3">Collection</th>
                   <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3">Work Dates</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={7} className="px-5 py-10 text-center text-ink-muted">No clients to show.</td></tr>
+                  <tr><td colSpan={8} className="px-5 py-10 text-center text-ink-muted">No clients to show.</td></tr>
                 )}
                 {rows.map((c: any, i: number) => (
                   <tr
@@ -772,6 +1038,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
                       <div className="text-[11px] text-ink-muted mt-0.5">{c._s.collectedPct.toFixed(0)}%</div>
                     </td>
                     <td className="px-5 py-3"><PayStatusBadge status={c._s.payStatus} /></td>
+                    <td className="px-5 py-3"><WorkDates start={c._s.startDate} end={c._s.endDate} done={c._s.workDone} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -782,7 +1049,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
                     <td className="px-5 py-3">{inr(rows.reduce((a, r) => a + r._s.totalValue, 0))}</td>
                     <td className="px-5 py-3 text-green-600">{inr(rows.reduce((a, r) => a + r._s.totalPaid, 0))}</td>
                     <td className="px-5 py-3 text-red-500">{inr(rows.reduce((a, r) => a + r._s.pending, 0))}</td>
-                    <td className="px-5 py-3" colSpan={2}></td>
+                    <td className="px-5 py-3" colSpan={3}></td>
                   </tr>
                 </tfoot>
               )}
@@ -794,7 +1061,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
       {/* Expenses list */}
       <div>
         <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2">
-          <Receipt className="w-5 h-5 text-brand" /> Expenses
+          <Receipt className="w-5 h-5 text-brand" /> Expenses — {periodName}
           {reportType !== 'ALL' && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">{TYPE_LABEL[reportType]}</span>}
           <span className="ml-auto text-[13px] font-semibold text-orange-600">{inr(visibleExpenses.reduce((a, e) => a + e.amount, 0))}</span>
         </h3>
@@ -813,7 +1080,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
               </thead>
               <tbody>
                 {visibleExpenses.length === 0 && (
-                  <tr><td colSpan={6} className="px-5 py-10 text-center text-ink-muted">No expenses added yet. Use <b>Add Expense</b> at the top.</td></tr>
+                  <tr><td colSpan={6} className="px-5 py-10 text-center text-ink-muted">No expenses for {periodName}. Use <b>Add Expense</b> at the top.</td></tr>
                 )}
                 {visibleExpenses.map((e, i) => (
                   <tr key={e.id} className="border-t border-ink-border hover:bg-gray-50 transition-colors cp-fade-up" style={{ animationDelay: `${Math.min(i, 15) * 30}ms` }}>
@@ -849,6 +1116,8 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
   const [businessType, setBusinessType] = useState<BusinessType>('BUSINESS_SOLUTION');
   const [serviceType, setServiceType] = useState('Web Development');
   const [contractValue, setContractValue] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -857,6 +1126,7 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
     if (name.trim().length < 2) { setError('Name must be at least 2 characters'); return; }
     const value = Number(contractValue);
     if (contractValue && (!value || value < 0)) { setError('Contract value must be a positive number'); return; }
+    if (startDate && endDate && endDate < startDate) { setError('Work end date cannot be before the start date'); return; }
     setSubmitting(true);
     try {
       await customersService.create({
@@ -866,7 +1136,11 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
         company: company.trim() || undefined,
         businessType,
         serviceType: businessType === 'DIGITAL_SOLUTION' ? serviceType : undefined,
-        completedSteps: value > 0 ? [`${TOTAL_KEY}${value}`] : [],
+        completedSteps: [
+          ...(value > 0 ? [`${TOTAL_KEY}${value}`] : []),
+          ...(startDate ? [`${START_KEY}${startDate}`] : []),
+          ...(endDate ? [`${END_KEY}${endDate}`] : []),
+        ],
       } as any);
       onSuccess();
     } catch (e: any) {
@@ -901,6 +1175,17 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
             <div>
               <label className="block text-[13px] text-ink-muted mb-1.5">Contract Value (₹)</label>
               <input type="number" min={0} value={contractValue} onChange={(e) => setContractValue(e.target.value)} placeholder="Optional" className={input} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[13px] text-ink-muted mb-1.5">Work Start Date</label>
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={input} />
+            </div>
+            <div>
+              <label className="block text-[13px] text-ink-muted mb-1.5">Work End Date</label>
+              <input type="date" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} className={input} />
             </div>
           </div>
 
@@ -941,6 +1226,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
   const [stepError, setStepError] = useState<{ step: string; msg: string } | null>(null);
   const [localSteps, setLocalSteps] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [payDate, setPayDate] = useState(todayISO()); // date saved with new payments
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['customer', customerId],
@@ -1004,7 +1290,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
       return;
     }
     setBusyStep(step);
-    const ok = await saveSteps([...withoutStep(localSteps, step), `${step}|${amount}`], `${step}: ${inr(amount)} recorded`);
+    const ok = await saveSteps([...withoutStep(localSteps, step), `${step}|${amount}|${payDate || todayISO()}`], `${step}: ${inr(amount)} recorded (${fmtDate(payDate || todayISO())})`);
     if (ok) setStepPayments((p) => ({ ...p, [step]: '' }));
     setBusyStep(null);
   };
@@ -1059,6 +1345,15 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
     setBusyStep(null);
   };
 
+  const saveWorkDate = async (key: string, value: string) => {
+    const nextStart = key === START_KEY ? value : wf.startDate;
+    const nextEnd = key === END_KEY ? value : wf.endDate;
+    if (nextStart && nextEnd && nextEnd < nextStart) { setStepError({ step: '__dates', msg: 'Work end date cannot be before the start date.' }); return; }
+    setStepError(null);
+    const label = key === START_KEY ? 'Work start date' : 'Work end date';
+    await saveSteps([...localSteps.filter((s) => !s.startsWith(key)), ...(value ? [`${key}${value}`] : [])], value ? `${label} saved` : `${label} cleared`);
+  };
+
   const saveNote = async () => {
     setSavingNote(true);
     try {
@@ -1100,6 +1395,39 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                 {c.owner?.name && <><span className="text-ink-muted">Owner</span><span className="text-ink">{c.owner.name}</span></>}
                 <span className="text-ink-muted">Created</span><span className="text-ink">{fmtDate(c.createdAt)}</span>
               </div>
+            </section>
+
+            {/* ── Work schedule ── */}
+            <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '30ms' }}>
+              <div className="flex justify-between items-center mb-3">
+                <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><CalendarDays className="w-4 h-4 text-brand" /> Work Schedule</h3>
+                <WorkDates start={wf.startDate} end={wf.endDate} done={wf.workDone} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[12px] text-ink-muted mb-1">Work Start Date</label>
+                  <input
+                    type="date"
+                    value={wf.startDate}
+                    onChange={(e) => saveWorkDate(START_KEY, e.target.value)}
+                    className="w-full h-9 px-2 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] text-ink-muted mb-1">Work End Date</label>
+                  <input
+                    type="date"
+                    value={wf.endDate}
+                    min={wf.startDate || undefined}
+                    onChange={(e) => saveWorkDate(END_KEY, e.target.value)}
+                    className="w-full h-9 px-2 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand"
+                  />
+                </div>
+              </div>
+              {wf.startDate && wf.endDate && (
+                <p className="text-[12px] text-ink-muted mt-2">Duration: <b className="text-ink">{daysBetween(wf.startDate, wf.endDate) + 1} days</b></p>
+              )}
+              {stepError?.step === '__dates' && <p className="text-[12px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
             </section>
 
             {/* ── Workflow & Payments ── */}
@@ -1162,6 +1490,19 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
               </div>
               {stepError?.step === '__total' && <p className="text-[12px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
 
+              {/* Payment date for new payments */}
+              <div className="flex items-center gap-2 mt-2 bg-gray-50 p-3 rounded-lg border border-gray-100">
+                <label className="text-[13px] font-medium text-ink flex-1 flex items-center gap-1.5"><CalendarDays className="w-4 h-4 text-brand" /> Payment received date</label>
+                <input
+                  type="date"
+                  value={payDate}
+                  max={todayISO()}
+                  onChange={(e) => setPayDate(e.target.value)}
+                  className="h-8 px-2 border border-ink-border rounded-md text-[12px] focus:outline-none focus:border-brand"
+                />
+              </div>
+              <p className="text-[11px] text-ink-muted mt-1">New payments are saved with this date and counted in that month's report.</p>
+
               {/* Steps timeline */}
               <ol className="mt-4 relative">
                 {workflowSteps.map((step, idx) => {
@@ -1196,7 +1537,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                           <div className="flex items-center gap-2 cursor-pointer" onClick={() => onStepClick(step)}>
                             <span className={cn('text-[14px] font-medium transition-colors', done ? 'text-green-700' : 'text-ink')}>{step}</span>
                             {isNext && !done && <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-brand/10 text-brand">Next</span>}
-                            {done && amount ? <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-700 cp-pop">{inr(amount)} paid</span> : null}
+                            {done && amount ? <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-700 cp-pop">{inr(amount)} paid{info?.date ? ` · ${fmtDate(info.date)}` : ''}</span> : null}
                             {done && <span className="text-[11px] text-ink-muted flex items-center gap-0.5"><RotateCcw className="w-3 h-3" /> undo</span>}
                           </div>
 
