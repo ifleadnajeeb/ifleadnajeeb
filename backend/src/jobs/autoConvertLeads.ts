@@ -5,8 +5,19 @@ const INTERVAL_MS = 15_000;
 
 async function scanAndConvert() {
   try {
+    // Leads whose customer was deleted on purpose — never auto-convert these again
+    const skipped = await prisma.activity.findMany({
+      where: { type: 'customer.deleted', leadId: { not: null } },
+      select: { leadId: true },
+    });
+    const skipIds = skipped.map((a) => a.leadId as string);
+
     const wonLeads = await prisma.lead.findMany({
-      where: { status: 'WON', customerId: null },
+      where: {
+        status: 'WON',
+        customerId: null,
+        ...(skipIds.length ? { id: { notIn: skipIds } } : {}),
+      },
       select: {
         id: true,
         name: true,
