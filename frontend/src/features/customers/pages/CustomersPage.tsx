@@ -22,7 +22,29 @@ const WORKFLOWS = {
 };
 type BusinessType = keyof typeof WORKFLOWS;
 const BUSINESS_TYPES = Object.keys(WORKFLOWS) as BusinessType[];
-const DIGITAL_SERVICES = ['Web Development', 'Logo Design', 'Marketing'];
+
+// Services offered per business. Items with options are picked per option (e.g. "FSSAI - State").
+type ServiceItem = { name: string; options?: string[] };
+const SERVICE_CATALOG: Record<string, ServiceItem[]> = {
+  BUSINESS_SOLUTION: [
+    { name: 'Trademark' },
+    { name: 'K-Swift' },
+    { name: 'MSME' },
+    { name: 'GST' },
+    { name: 'Project Report' },
+    { name: 'IE Code' },
+    { name: 'APEDA' },
+    { name: 'Package Licence' },
+    { name: 'Company Registration', options: ['Private Limited', 'LLP', 'Partnership', 'OPC'] },
+    { name: 'FSSAI', options: ['Central', 'State', 'Basic'] },
+  ],
+  DIGITAL_SOLUTION: [{ name: 'Web Development' }, { name: 'Logo Design' }, { name: 'Marketing' }],
+  SOFTWARE_SOLUTION: [],
+};
+const svcKey = (name: string, option?: string) => (option ? `${name} - ${option}` : name);
+/** serviceType is saved as one text: "Trademark, GST, FSSAI - State" */
+const parseServices = (v?: string | null) => (v || '').split(',').map((x) => x.trim()).filter(Boolean);
+const joinServices = (list: string[]) => list.join(', ');
 const TOTAL_KEY = 'Total Project Value|';
 const START_KEY = 'Work Start Date|'; // "Work Start Date|2026-12-05"
 const END_KEY = 'Work End Date|';     // "Work End Date|2026-12-20"
@@ -193,6 +215,13 @@ async function addExpense(e: { businessType: BusinessType; amount: number; date:
   await customersService.update(ledgers[0].id, { completedSteps: [...(fresh?.completedSteps || []), entry] } as any);
 }
 
+async function updateExpense(exp: Expense, e: { businessType: BusinessType; amount: number; date: string; reason: string }) {
+  const fresh: any = await customersService.get(exp.ledgerId); // latest copy, so we never overwrite other entries
+  const entry = ['EXP', exp.id, e.businessType, String(e.amount), e.date, encodeURIComponent(exp.by), encodeURIComponent(e.reason)].join('|');
+  const steps = (fresh?.completedSteps || []).map((s: string) => (s.startsWith(`EXP|${exp.id}|`) ? entry : s));
+  await customersService.update(exp.ledgerId, { completedSteps: steps } as any);
+}
+
 async function deleteExpense(exp: Expense) {
   const fresh: any = await customersService.get(exp.ledgerId);
   const steps = (fresh?.completedSteps || []).filter((s: string) => !s.startsWith(`EXP|${exp.id}|`));
@@ -308,6 +337,64 @@ function WorkDates({ start, end, done }: { start: string; end: string; done: boo
       <span className="text-ink"><span className="text-ink-muted">Start:</span> {start ? fmtDate(start) : '—'}</span>
       <span className="text-ink"><span className="text-ink-muted">End:</span> {end ? fmtDate(end) : '—'}</span>
       {tag && <span className={cn('self-start mt-0.5 px-1.5 py-0.5 rounded-full border text-[10.5px] font-medium', tag[1])}>{tag[0]}</span>}
+    </div>
+  );
+}
+
+/** Multi-select service picker (chips). Keeps old values that are not in the catalog. */
+function ServicePicker({ type, value, onChange }: { type: string; value: string[]; onChange: (v: string[]) => void }) {
+  const items = SERVICE_CATALOG[type] || [];
+  const known = new Set(items.flatMap((i) => (i.options ? i.options.map((o) => svcKey(i.name, o)) : [i.name])));
+  const extras = value.filter((v) => !known.has(v));
+  const toggle = (k: string) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k]);
+  const chip = (k: string, label: string) => {
+    const on = value.includes(k);
+    return (
+      <button
+        key={k}
+        type="button"
+        onClick={() => toggle(k)}
+        className={cn(
+          'px-3 py-1.5 rounded-full border text-[12.5px] font-medium transition-all inline-flex items-center gap-1 active:scale-95',
+          on ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50 hover:text-ink',
+        )}
+      >
+        {on && <Check className="w-3 h-3 cp-pop" strokeWidth={3} />}
+        {label}
+      </button>
+    );
+  };
+  if (!items.length && !extras.length) return <p className="text-[12.5px] text-ink-muted italic">No services listed for this business.</p>;
+  return (
+    <div className="space-y-3">
+      {items.some((i) => !i.options) && <div className="flex flex-wrap gap-2">{items.filter((i) => !i.options).map((i) => chip(i.name, i.name))}</div>}
+      {items.filter((i) => i.options).map((i) => (
+        <div key={i.name}>
+          <div className="text-[12px] font-semibold text-ink mb-1.5">{i.name}</div>
+          <div className="flex flex-wrap gap-2">{i.options!.map((o) => chip(svcKey(i.name, o), o))}</div>
+        </div>
+      ))}
+      {extras.length > 0 && (
+        <div>
+          <div className="text-[12px] font-semibold text-ink mb-1.5">Other</div>
+          <div className="flex flex-wrap gap-2">{extras.map((x) => chip(x, x))}</div>
+        </div>
+      )}
+      <div className="text-[11.5px] text-ink-muted">{value.length ? `${value.length} service${value.length > 1 ? 's' : ''} selected` : 'Select one or more services'}</div>
+    </div>
+  );
+}
+
+/** Small service pills for tables */
+function ServiceTags({ value, max = 2 }: { value?: string | null; max?: number }) {
+  const list = parseServices(value);
+  if (!list.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1 mt-1 max-w-[220px]" title={list.join(', ')}>
+      {list.slice(0, max).map((x) => (
+        <span key={x} className="px-1.5 py-0.5 rounded bg-gray-100 text-[10.5px] text-ink-muted whitespace-nowrap">{x}</span>
+      ))}
+      {list.length > max && <span className="px-1.5 py-0.5 rounded bg-brand/10 text-[10.5px] font-medium text-brand">+{list.length - max} more</span>}
     </div>
   );
 }
@@ -513,7 +600,7 @@ export default function CustomersPage() {
                             {c.phone && <div className="flex items-center gap-1 text-[12.5px]"><Phone className="w-3 h-3" />{c.phone}</div>}
                             {c.email && <div className="flex items-center gap-1 text-[12.5px]"><Mail className="w-3 h-3" />{c.email}</div>}
                           </td>
-                          <td className="px-4 py-3"><TypeBadge type={typeOf(c)} /></td>
+                          <td className="px-4 py-3"><TypeBadge type={typeOf(c)} /><ServiceTags value={c.serviceType} /></td>
                           <td className="px-4 py-3">
                             <div className="flex flex-col gap-1 w-28">
                               <span className="text-[12px] font-medium text-ink">{s.completedCount} / {s.totalSteps} steps</span>
@@ -676,11 +763,12 @@ function ConfirmDeleteModal({ ids, names, onClose, onDone }: { ids: string[]; na
 // ═════════════════════════════════════════════════════════════
 //  Add Expense Modal
 // ═════════════════════════════════════════════════════════════
-function AddExpenseModal({ userName, onClose, onSuccess }: { userName: string; onClose: () => void; onSuccess: () => void }) {
-  const [businessType, setBusinessType] = useState<BusinessType>('BUSINESS_SOLUTION');
-  const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(todayISO());
-  const [reason, setReason] = useState('');
+function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: string; expense?: Expense; onClose: () => void; onSuccess: () => void }) {
+  const editing = !!expense;
+  const [businessType, setBusinessType] = useState<BusinessType>(expense?.businessType ?? 'BUSINESS_SOLUTION');
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
+  const [date, setDate] = useState(expense?.date || todayISO());
+  const [reason, setReason] = useState(expense?.reason ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -692,7 +780,8 @@ function AddExpenseModal({ userName, onClose, onSuccess }: { userName: string; o
     if (reason.trim().length < 2) { setError('Enter what the expense was for.'); return; }
     setSubmitting(true);
     try {
-      await addExpense({ businessType, amount: value, date, reason: reason.trim().slice(0, 300), by: userName });
+      if (expense) await updateExpense(expense, { businessType, amount: value, date, reason: reason.trim().slice(0, 300) });
+      else await addExpense({ businessType, amount: value, date, reason: reason.trim().slice(0, 300), by: userName });
       onSuccess();
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Failed to save expense');
@@ -705,7 +794,7 @@ function AddExpenseModal({ userName, onClose, onSuccess }: { userName: string; o
     <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4 cp-fade" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-2xl max-w-[480px] w-full cp-zoom-in" onClick={(e) => e.stopPropagation()}>
         <div className="px-5 py-3.5 border-b border-ink-border flex items-center justify-between">
-          <h2 className="text-[16px] font-semibold text-ink flex items-center gap-2"><Receipt className="w-4 h-4 text-brand" /> Add Expense</h2>
+          <h2 className="text-[16px] font-semibold text-ink flex items-center gap-2">{editing ? <Edit2 className="w-4 h-4 text-brand" /> : <Receipt className="w-4 h-4 text-brand" />} {editing ? 'Edit Expense' : 'Add Expense'}</h2>
           <button onClick={onClose} className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light"><X className="w-4 h-4 mx-auto" /></button>
         </div>
         <div className="px-5 py-4 space-y-4">
@@ -742,7 +831,7 @@ function AddExpenseModal({ userName, onClose, onSuccess }: { userName: string; o
         </div>
         <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border">
           <button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button>
-          <button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Saving…' : 'Save Expense'}</button>
+          <button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Saving…' : editing ? 'Save Changes' : 'Save Expense'}</button>
         </div>
       </div>
     </div>
@@ -768,6 +857,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
     queryFn: fetchExpenses,
   });
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
 
   const removeExpense = async (exp: Expense) => {
     if (!window.confirm(`Delete expense of ${inr(exp.amount)} (${exp.reason})?`)) return;
@@ -904,6 +994,14 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
 
   return (
     <div className="space-y-6">
+      {editingExpense && (
+        <AddExpenseModal
+          userName={editingExpense.by}
+          expense={editingExpense}
+          onClose={() => setEditingExpense(null)}
+          onSuccess={() => { setEditingExpense(null); qc.invalidateQueries({ queryKey: ['customers'] }); }}
+        />
+      )}
       {/* Month selector */}
       <div className="bg-white border border-ink-border rounded-xl p-3 shadow-sm flex items-center justify-between flex-wrap gap-3 cp-fade-up">
         <div className="flex items-center gap-2">
@@ -1237,7 +1335,10 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
                     <td className="px-5 py-3 text-ink">{e.reason}</td>
                     <td className="px-5 py-3 text-ink-muted">{e.by || '—'}</td>
                     <td className="px-5 py-3 text-right font-semibold text-orange-600 whitespace-nowrap">{inr(e.amount)}</td>
-                    <td className="px-5 py-3 text-right">
+                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                      <button onClick={() => setEditingExpense(e)} title="Edit expense" className="w-8 h-8 rounded-md text-ink-muted hover:text-brand hover:bg-brand-light transition-colors">
+                        <Edit2 className="w-4 h-4 mx-auto" />
+                      </button>
                       <button onClick={() => removeExpense(e)} disabled={deletingId === e.id} title="Delete expense" className="w-8 h-8 rounded-md text-ink-muted hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40">
                         <Trash2 className="w-4 h-4 mx-auto" />
                       </button>
@@ -1262,7 +1363,7 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
   const [businessType, setBusinessType] = useState<BusinessType>('BUSINESS_SOLUTION');
-  const [serviceType, setServiceType] = useState('Web Development');
+  const [services, setServices] = useState<string[]>([]);
   const [contractValue, setContractValue] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -1283,7 +1384,7 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
         email: email.trim() || undefined,
         company: company.trim() || undefined,
         businessType,
-        serviceType: businessType === 'DIGITAL_SOLUTION' ? serviceType : undefined,
+        serviceType: services.length ? joinServices(services) : undefined,
         completedSteps: [
           ...(value > 0 ? [`${TOTAL_KEY}${value}`] : []),
           ...(startDate ? [`${START_KEY}${startDate}`] : []),
@@ -1316,7 +1417,7 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[13px] text-ink-muted mb-1.5">Business Type</label>
-              <select value={businessType} onChange={(e) => setBusinessType(e.target.value as BusinessType)} className={cn(input, 'bg-white')}>
+              <select value={businessType} onChange={(e) => { setBusinessType(e.target.value as BusinessType); setServices([]); }} className={cn(input, 'bg-white')}>
                 {BUSINESS_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
               </select>
             </div>
@@ -1337,12 +1438,12 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
             </div>
           </div>
 
-          {businessType === 'DIGITAL_SOLUTION' && (
-            <div className="cp-fade-up">
-              <label className="block text-[13px] text-ink-muted mb-1.5">Digital Service Required</label>
-              <select value={serviceType} onChange={(e) => setServiceType(e.target.value)} className={cn(input, 'bg-white')}>
-                {DIGITAL_SERVICES.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
+          {(SERVICE_CATALOG[businessType] || []).length > 0 && (
+            <div key={businessType} className="cp-fade-up">
+              <label className="block text-[13px] text-ink-muted mb-1.5">Services Required <span className="text-[11.5px]">(select one or more)</span></label>
+              <div className="border border-ink-border rounded-lg p-3 bg-ink-bg/40">
+                <ServicePicker type={businessType} value={services} onChange={setServices} />
+              </div>
             </div>
           )}
 
@@ -1366,6 +1467,9 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const [editingServices, setEditingServices] = useState(false);
+  const [svcDraft, setSvcDraft] = useState<string[]>([]);
+  const [savingSvc, setSavingSvc] = useState(false);
 
   const [editingTotal, setEditingTotal] = useState(false);
   const [totalValueInput, setTotalValueInput] = useState('');
@@ -1502,6 +1606,17 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
     await saveSteps([...localSteps.filter((s) => !s.startsWith(key)), ...(value ? [`${key}${value}`] : [])], value ? `${label} saved` : `${label} cleared`);
   };
 
+  const saveServices = async () => {
+    setSavingSvc(true);
+    try {
+      await customersService.update(customerId, { serviceType: joinServices(svcDraft) } as any);
+      qc.invalidateQueries({ queryKey: ['customer', customerId] });
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      setEditingServices(false);
+      setToast('Services saved');
+    } catch { setToast('Could not save services'); } finally { setSavingSvc(false); }
+  };
+
   const saveNote = async () => {
     setSavingNote(true);
     try {
@@ -1539,9 +1654,37 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
                 <span className="text-ink-muted">Email</span><span className="text-ink break-all">{c.email ?? '—'}</span>
                 <span className="text-ink-muted">Company</span><span className="text-ink">{c.company ?? '—'}</span>
                 <span className="text-ink-muted">Business</span><span className="text-brand font-medium">{TYPE_LABEL[currentBusinessType]}</span>
-                {c.serviceType && <><span className="text-ink-muted">Service</span><span className="text-brand font-medium">{c.serviceType}</span></>}
                 {c.owner?.name && <><span className="text-ink-muted">Owner</span><span className="text-ink">{c.owner.name}</span></>}
                 <span className="text-ink-muted">Created</span><span className="text-ink">{fmtDate(c.createdAt)}</span>
+              </div>
+
+              {/* Services */}
+              <div className="mt-4 pt-4 border-t border-ink-border">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[13px] font-semibold text-ink flex items-center gap-1.5"><Briefcase className="w-4 h-4 text-brand" /> Services</span>
+                  {!editingServices && (
+                    <button onClick={() => { setSvcDraft(parseServices(c.serviceType)); setEditingServices(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium">
+                      <Edit2 className="w-3 h-3" /> {parseServices(c.serviceType).length ? 'Edit' : 'Add'}
+                    </button>
+                  )}
+                </div>
+                {editingServices ? (
+                  <div className="space-y-3 cp-fade">
+                    <ServicePicker type={currentBusinessType} value={svcDraft} onChange={setSvcDraft} />
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => setEditingServices(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
+                      <button onClick={saveServices} disabled={savingSvc} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingSvc ? 'Saving…' : 'Save Services'}</button>
+                    </div>
+                  </div>
+                ) : parseServices(c.serviceType).length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {parseServices(c.serviceType).map((x) => (
+                      <span key={x} className="px-2.5 py-1 rounded-full bg-brand/10 text-brand text-[12px] font-medium cp-fade">{x}</span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[12.5px] text-ink-muted italic">No services selected.</p>
+                )}
               </div>
             </section>
 
