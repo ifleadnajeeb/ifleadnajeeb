@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Search, Building2, Mail, Phone, User, Briefcase, FileText, Edit2, X, BarChart2,
   LayoutList, TrendingUp, IndianRupee, PieChart, Check, Wallet, Clock, CalendarDays,
-  AlertCircle, Percent, Zap, RotateCcw,
+  AlertCircle, Percent, Zap, RotateCcw, Receipt, Trash2, TrendingDown,
 } from 'lucide-react';
 import { customersService } from '../services/customers.service';
 import { tasksService } from '@/features/tasks/services/tasks.service';
@@ -11,7 +11,6 @@ import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { useAuth } from '@/app/providers/auth-provider';
-
 
 // ═════════════════════════════════════════════════════════════
 //  Config
@@ -118,8 +117,76 @@ async function fetchAllCustomers() {
     totalPages = res?.meta?.totalPages ?? 1;
     page += 1;
   } while (page <= totalPages && page <= 100);
-  return all;
+  return all.filter((c) => !isLedger(c));
 }
+
+// ═════════════════════════════════════════════════════════════
+//  Expenses
+//  Stored as entries on one hidden system record ("[System] Expense Ledger")
+//  through the existing customers API — no database migration needed.
+//  Entry format: EXP|id|businessType|amount|yyyy-mm-dd|addedBy|reason
+// ═════════════════════════════════════════════════════════════
+const LEDGER_NAME = '[System] Expense Ledger';
+const isLedger = (c: any) => c?.name === LEDGER_NAME;
+
+type Expense = { id: string; businessType: BusinessType; amount: number; date: string; by: string; reason: string; ledgerId: string };
+
+function parseExpenses(ledger: any): Expense[] {
+  return (ledger?.completedSteps || [])
+    .filter((s: string) => s.startsWith('EXP|'))
+    .map((s: string) => {
+      const [, id, type, amount, date, by, ...rest] = s.split('|');
+      return {
+        id,
+        businessType: (BUSINESS_TYPES.includes(type as BusinessType) ? type : 'BUSINESS_SOLUTION') as BusinessType,
+        amount: Number(amount) || 0,
+        date,
+        by: decodeURIComponent(by || ''),
+        reason: decodeURIComponent(rest.join('|') || ''),
+        ledgerId: ledger.id,
+      };
+    });
+}
+
+async function fetchLedgers() {
+  const res: any = await customersService.list({ search: LEDGER_NAME, page: 1, pageSize: 100 });
+  return ((res?.data || []) as any[])
+    .filter(isLedger)
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+}
+
+async function fetchExpenses(): Promise<Expense[]> {
+  const ledgers = await fetchLedgers();
+  return ledgers.flatMap(parseExpenses).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+async function addExpense(e: { businessType: BusinessType; amount: number; date: string; reason: string; by: string }) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const entry = ['EXP', id, e.businessType, String(e.amount), e.date, encodeURIComponent(e.by), encodeURIComponent(e.reason)].join('|');
+  const ledgers = await fetchLedgers();
+  if (ledgers.length === 0) {
+    await customersService.create({
+      name: LEDGER_NAME,
+      businessType: 'BUSINESS_SOLUTION',
+      notes: 'System record that stores company expenses. Do not edit or delete.',
+      completedSteps: [entry],
+    } as any);
+    return;
+  }
+  const fresh: any = await customersService.get(ledgers[0].id); // latest copy, so we never overwrite other entries
+  await customersService.update(ledgers[0].id, { completedSteps: [...(fresh?.completedSteps || []), entry] } as any);
+}
+
+async function deleteExpense(exp: Expense) {
+  const fresh: any = await customersService.get(exp.ledgerId);
+  const steps = (fresh?.completedSteps || []).filter((s: string) => !s.startsWith(`EXP|${exp.id}|`));
+  await customersService.update(exp.ledgerId, { completedSteps: steps } as any);
+}
+
+const todayISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 // ═════════════════════════════════════════════════════════════
 //  Animated UI primitives
@@ -202,9 +269,10 @@ export default function CustomersPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'LIST' | 'ADMIN_REPORTS'>('LIST');
   const [filterType, setFilterType] = useState<'ALL' | BusinessType>('ALL');
+  const [expenseOpen, setExpenseOpen] = useState(false);
 
-  // Reports + business filters are for admins only
-  const REPORT_ROLES = ['ADMIN']; // add 'CEO', 'OP_MANAGER' here if they should see it too
+  // Reports, expenses + business filters: Admin and BDM only
+  const REPORT_ROLES = ['ADMIN', 'BDM']; // add 'CEO', 'OP_MANAGER' here if they should see it too
   const auth: any = useAuth();
   const authUser: any = auth?.user ?? auth;
   const role = String(typeof authUser?.role === 'string' ? authUser.role : authUser?.role?.name ?? '').toUpperCase();
@@ -219,7 +287,7 @@ export default function CustomersPage() {
     queryFn: () => customersService.list({ search: search || undefined, page, pageSize: 50 }),
   });
 
-  const displayedCustomers = ((data as any)?.data || []).filter((c: any) => filterType === 'ALL' || typeOf(c) === filterType);
+  const displayedCustomers = ((data as any)?.data || []).filter((c: any) => !isLedger(c) && (filterType === 'ALL' || typeOf(c) === filterType));
   const totalPages = (data as any)?.meta?.totalPages ?? 1;
 
   return (
@@ -253,6 +321,12 @@ export default function CustomersPage() {
                 <BarChart2 className="w-4 h-4" /> Reports
               </button>
             </div>
+          )}
+
+          {canSeeReports && (
+            <button onClick={() => setExpenseOpen(true)} className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-brand text-brand bg-white text-[13.5px] font-medium hover:bg-brand-light active:scale-[.97] transition-all shadow-sm">
+              <Receipt className="w-4 h-4" /> Add Expense
+            </button>
           )}
 
           <CanDo permission="customers:create">
@@ -382,9 +456,92 @@ export default function CustomersPage() {
         />
       )}
       {selected && <CustomerDrawer customerId={selected} onClose={() => setSelected(null)} />}
+      {expenseOpen && canSeeReports && (
+        <AddExpenseModal
+          userName={authUser?.name || role || 'User'}
+          onClose={() => setExpenseOpen(false)}
+          onSuccess={() => { setExpenseOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }}
+        />
+      )}
     </div>
   );
-}                                                                     
+}
+
+// ═════════════════════════════════════════════════════════════
+//  Add Expense Modal
+// ═════════════════════════════════════════════════════════════
+function AddExpenseModal({ userName, onClose, onSuccess }: { userName: string; onClose: () => void; onSuccess: () => void }) {
+  const [businessType, setBusinessType] = useState<BusinessType>('BUSINESS_SOLUTION');
+  const [amount, setAmount] = useState('');
+  const [date, setDate] = useState(todayISO());
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async () => {
+    setError('');
+    const value = Number(amount);
+    if (!value || value <= 0) { setError('Enter a valid amount.'); return; }
+    if (!date) { setError('Select the date.'); return; }
+    if (reason.trim().length < 2) { setError('Enter what the expense was for.'); return; }
+    setSubmitting(true);
+    try {
+      await addExpense({ businessType, amount: value, date, reason: reason.trim().slice(0, 300), by: userName });
+      onSuccess();
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'Failed to save expense');
+    } finally { setSubmitting(false); }
+  };
+
+  const input = 'w-full h-10 px-3 border border-ink-border rounded-md text-[14px] focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all';
+
+  return (
+    <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4 cp-fade" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl max-w-[480px] w-full cp-zoom-in" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-3.5 border-b border-ink-border flex items-center justify-between">
+          <h2 className="text-[16px] font-semibold text-ink flex items-center gap-2"><Receipt className="w-4 h-4 text-brand" /> Add Expense</h2>
+          <button onClick={onClose} className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light"><X className="w-4 h-4 mx-auto" /></button>
+        </div>
+        <div className="px-5 py-4 space-y-4">
+          <div>
+            <label className="block text-[13px] text-ink-muted mb-1.5">Business *</label>
+            <div className="grid grid-cols-3 gap-2">
+              {BUSINESS_TYPES.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setBusinessType(t)}
+                  className={cn('px-2 py-2 rounded-md border text-[12.5px] font-medium transition-all', businessType === t ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50')}
+                >
+                  {TYPE_LABEL[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[13px] text-ink-muted mb-1.5">Amount (₹) *</label>
+              <input type="number" min={0} autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="e.g. 2500" className={input} />
+            </div>
+            <div>
+              <label className="block text-[13px] text-ink-muted mb-1.5">Date *</label>
+              <input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} className={input} />
+            </div>
+          </div>
+          <div>
+            <label className="block text-[13px] text-ink-muted mb-1.5">Reason / What for *</label>
+            <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={300} placeholder="e.g. Facebook ads for Digital Solution clients" className="w-full px-3 py-2 border border-ink-border rounded-md text-[14px] resize-none focus:outline-none focus:border-brand" />
+          </div>
+          {error && <div className="text-[13px] text-danger bg-red-50 border border-red-200 rounded-md px-3 py-2 cp-shake">{error}</div>}
+        </div>
+        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border">
+          <button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button>
+          <button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Saving…' : 'Save Expense'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // ═════════════════════════════════════════════════════════════
 //  Admin Reports
@@ -397,6 +554,29 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
     queryKey: ['customers', 'report-all'],
     queryFn: fetchAllCustomers,
   });
+
+  const qc = useQueryClient();
+  const { data: expenses = [], isLoading: expensesLoading } = useQuery({
+    queryKey: ['customers', 'expenses'],
+    queryFn: fetchExpenses,
+  });
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const removeExpense = async (exp: Expense) => {
+    if (!window.confirm(`Delete expense of ${inr(exp.amount)} (${exp.reason})?`)) return;
+    setDeletingId(exp.id);
+    try {
+      await deleteExpense(exp);
+      qc.invalidateQueries({ queryKey: ['customers'] });
+    } catch { window.alert('Could not delete the expense. Please try again.'); } finally { setDeletingId(null); }
+  };
+
+  const expenseByType = useMemo(() => {
+    const out = Object.fromEntries(BUSINESS_TYPES.map((t) => [t, 0])) as Record<BusinessType, number>;
+    expenses.forEach((e) => { out[e.businessType] += e.amount; });
+    return out;
+  }, [expenses]);
+  const totalExpenses = BUSINESS_TYPES.reduce((a, t) => a + expenseByType[t], 0);
 
   const stats = useMemo(() => {
     const out = {
@@ -423,12 +603,13 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
   }, [allCustomers]);
 
   const collectionRate = stats.totalValue > 0 ? (stats.totalPaid / stats.totalValue) * 100 : 0;
+  const netProfit = stats.totalPaid - totalExpenses;
   const rows = stats.rows.filter((r) =>
     (reportType === 'ALL' || r._type === reportType) &&
     (!reportSearch || String(r.name).toLowerCase().includes(reportSearch.toLowerCase())),
   );
 
-  if (isLoading) {
+  if (isLoading || expensesLoading) {
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -456,12 +637,15 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
     { label: 'Total Gross Value', value: stats.totalValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${stats.clients} clients` },
     { label: 'Total Amount Collected', value: stats.totalPaid, icon: TrendingUp, tone: 'text-green-600', iconTone: 'text-green-600', bg: 'bg-green-50', sub: `${stats.fullyPaid} fully paid` },
     { label: 'Total Pending Balance', value: stats.totalPending, icon: IndianRupee, tone: 'text-red-500', iconTone: 'text-red-500', bg: 'bg-red-50', sub: `${stats.clients - stats.fullyPaid} with balance / not set` },
+    { label: 'Total Expenses', value: totalExpenses, icon: TrendingDown, tone: 'text-orange-600', iconTone: 'text-orange-600', bg: 'bg-orange-50', sub: `${expenses.length} expense entries` },
+    { label: 'Net Profit', value: netProfit, icon: Wallet, tone: netProfit >= 0 ? 'text-emerald-700' : 'text-red-600', iconTone: 'text-emerald-700', bg: 'bg-emerald-50', sub: 'Collected − Expenses' },
   ];
+  const visibleExpenses = expenses.filter((e) => reportType === 'ALL' || e.businessType === reportType);
 
   return (
     <div className="space-y-6">
       {/* KPI cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         {kpis.map((k, i) => (
           <div key={k.label} className="group bg-white border border-ink-border rounded-xl p-5 shadow-sm relative overflow-hidden hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up" style={{ animationDelay: `${i * 80}ms` }}>
             <div className={cn('absolute -top-6 -right-6 w-28 h-28 rounded-full transition-transform duration-500 group-hover:scale-125', k.bg)} />
@@ -470,7 +654,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
                 <k.icon className="w-5 h-5" />
                 <h3 className={cn('font-semibold text-[14px]', i === 0 ? 'text-ink-muted' : '')}>{k.label}</h3>
               </div>
-              <p className={cn('text-3xl font-bold', k.tone)}><Money value={k.value} /></p>
+              <p className={cn('text-2xl font-bold', k.tone)}>{k.value < 0 && '−'}<Money value={Math.abs(k.value)} /></p>
               <p className="text-[12px] text-ink-muted mt-1">{k.sub}</p>
             </div>
           </div>
@@ -500,6 +684,8 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
           {BUSINESS_TYPES.map((type, i) => {
             const s = stats.byType[type];
             const pct = s.value > 0 ? (s.paid / s.value) * 100 : 0;
+            const exp = expenseByType[type];
+            const profit = s.paid - exp;
             return (
               <button
                 key={type}
@@ -519,6 +705,10 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
                   <div className="flex justify-between"><span className="text-ink-muted">Contract Value</span><Money value={s.value} className="font-semibold" /></div>
                   <div className="flex justify-between text-green-600"><span>Collected</span><Money value={s.paid} className="font-semibold" /></div>
                   <div className="flex justify-between text-red-500"><span>Pending</span><Money value={s.pending} className="font-semibold" /></div>
+                  <div className="flex justify-between text-orange-600"><span>Expenses</span><Money value={exp} className="font-semibold" /></div>
+                  <div className={cn('flex justify-between pt-2 border-t border-dashed border-ink-border font-bold', profit >= 0 ? 'text-emerald-700' : 'text-red-600')}>
+                    <span>Profit</span><span>{profit < 0 && '−'}<Money value={Math.abs(profit)} /></span>
+                  </div>
                 </div>
                 <div className="mt-3">
                   <AnimatedBar pct={pct} className="bg-green-500" />
@@ -596,6 +786,50 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
                   </tr>
                 </tfoot>
               )}
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Expenses list */}
+      <div>
+        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2">
+          <Receipt className="w-5 h-5 text-brand" /> Expenses
+          {reportType !== 'ALL' && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">{TYPE_LABEL[reportType]}</span>}
+          <span className="ml-auto text-[13px] font-semibold text-orange-600">{inr(visibleExpenses.reduce((a, e) => a + e.amount, 0))}</span>
+        </h3>
+        <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[760px]">
+              <thead className="bg-ink-bg">
+                <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
+                  <th className="px-5 py-3">Date</th>
+                  <th className="px-5 py-3">Business</th>
+                  <th className="px-5 py-3">Reason</th>
+                  <th className="px-5 py-3">Added By</th>
+                  <th className="px-5 py-3 text-right">Amount</th>
+                  <th className="px-5 py-3"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleExpenses.length === 0 && (
+                  <tr><td colSpan={6} className="px-5 py-10 text-center text-ink-muted">No expenses added yet. Use <b>Add Expense</b> at the top.</td></tr>
+                )}
+                {visibleExpenses.map((e, i) => (
+                  <tr key={e.id} className="border-t border-ink-border hover:bg-gray-50 transition-colors cp-fade-up" style={{ animationDelay: `${Math.min(i, 15) * 30}ms` }}>
+                    <td className="px-5 py-3 text-ink-muted whitespace-nowrap">{e.date ? fmtDate(e.date) : '—'}</td>
+                    <td className="px-5 py-3"><TypeBadge type={e.businessType} /></td>
+                    <td className="px-5 py-3 text-ink">{e.reason}</td>
+                    <td className="px-5 py-3 text-ink-muted">{e.by || '—'}</td>
+                    <td className="px-5 py-3 text-right font-semibold text-orange-600 whitespace-nowrap">{inr(e.amount)}</td>
+                    <td className="px-5 py-3 text-right">
+                      <button onClick={() => removeExpense(e)} disabled={deletingId === e.id} title="Delete expense" className="w-8 h-8 rounded-md text-ink-muted hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40">
+                        <Trash2 className="w-4 h-4 mx-auto" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
         </div>
