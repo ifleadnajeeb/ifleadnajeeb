@@ -199,6 +199,14 @@ async function deleteExpense(exp: Expense) {
   await customersService.update(exp.ledgerId, { completedSteps: steps } as any);
 }
 
+/** Deletes a customer through the existing customers service (method name differs between projects). */
+async function deleteCustomer(id: string) {
+  const svc: any = customersService;
+  const fn = svc.remove || svc.delete || svc.destroy;
+  if (typeof fn !== 'function') throw new Error('Delete is not available in customers.service.ts');
+  await fn.call(svc, id);
+}
+
 const todayISO = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -326,6 +334,9 @@ export default function CustomersPage() {
   const [viewMode, setViewMode] = useState<'LIST' | 'ADMIN_REPORTS'>('LIST');
   const [filterType, setFilterType] = useState<'ALL' | BusinessType>('ALL');
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [confirmDel, setConfirmDel] = useState<{ ids: string[]; names: string[] } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Reports, expenses + business filters: Admin and BDM only
   const REPORT_ROLES = ['ADMIN', 'BDM']; // add 'CEO', 'OP_MANAGER' here if they should see it too
@@ -333,6 +344,7 @@ export default function CustomersPage() {
   const authUser: any = auth?.user ?? auth;
   const role = String(typeof authUser?.role === 'string' ? authUser.role : authUser?.role?.name ?? '').toUpperCase();
   const canSeeReports = REPORT_ROLES.includes(role);
+  const canDelete = canSeeReports; // only Admin and BDM can delete customers
 
   useEffect(() => {
     if (!canSeeReports) { setViewMode('LIST'); setFilterType('ALL'); }
@@ -345,6 +357,20 @@ export default function CustomersPage() {
 
   const displayedCustomers = ((data as any)?.data || []).filter((c: any) => !isLedger(c) && (filterType === 'ALL' || typeOf(c) === filterType));
   const totalPages = (data as any)?.meta?.totalPages ?? 1;
+
+  const allChecked = displayedCustomers.length > 0 && displayedCustomers.every((c: any) => checked.has(c.id));
+  const toggleOne = (id: string) => setChecked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAll = () => setChecked(allChecked ? new Set() : new Set(displayedCustomers.map((c: any) => c.id)));
+  const askDeleteSelected = () => {
+    const list = displayedCustomers.filter((c: any) => checked.has(c.id));
+    if (list.length) setConfirmDel({ ids: list.map((c: any) => c.id), names: list.map((c: any) => c.name) });
+  };
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   return (
     <div className="space-y-5 pb-24">
@@ -413,6 +439,17 @@ export default function CustomersPage() {
           )}
 
           <div className="bg-white border border-ink-border rounded-xl p-3.5 shadow-sm">
+            {canDelete && checked.size > 0 && (
+              <div className="flex items-center justify-between gap-3 mb-3 px-3 py-2 rounded-lg bg-red-50 border border-red-200 cp-fade-up">
+                <span className="text-[13px] font-medium text-red-700">{checked.size} customer{checked.size > 1 ? 's' : ''} selected</span>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setChecked(new Set())} className="h-8 px-3 rounded-md border border-ink-border bg-white text-[12.5px] hover:bg-gray-50">Clear</button>
+                  <button onClick={askDeleteSelected} className="h-8 px-3 rounded-md bg-red-600 text-white text-[12.5px] font-medium hover:bg-red-700 active:scale-95 transition-all flex items-center gap-1.5">
+                    <Trash2 className="w-3.5 h-3.5" /> Delete selected
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="relative mb-3">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
               <input
@@ -438,6 +475,11 @@ export default function CustomersPage() {
                 <table className="w-full text-sm min-w-[1100px]">
                   <thead className="bg-ink-bg">
                     <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
+                      {canDelete && (
+                        <th className="pl-4 py-3 w-8">
+                          <input type="checkbox" checked={allChecked} onChange={toggleAll} title="Select all" className="w-4 h-4 accent-red-600 cursor-pointer" />
+                        </th>
+                      )}
                       <th className="px-4 py-3">Name</th>
                       <th className="px-4 py-3">Contact</th>
                       <th className="px-4 py-3">Business</th>
@@ -445,6 +487,7 @@ export default function CustomersPage() {
                       <th className="px-4 py-3">Payments</th>
                       <th className="px-4 py-3">Work Dates</th>
                       <th className="px-4 py-3">Created</th>
+                      {canDelete && <th className="px-4 py-3 w-12"></th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -454,9 +497,14 @@ export default function CustomersPage() {
                         <tr
                           key={c.id}
                           onClick={() => setSelected(c.id)}
-                          className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up"
+                          className={cn('border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up', checked.has(c.id) && 'bg-red-50/60')}
                           style={{ animationDelay: `${Math.min(i, 15) * 35}ms` }}
                         >
+                          {canDelete && (
+                            <td className="pl-4 py-3" onClick={(e) => e.stopPropagation()}>
+                              <input type="checkbox" checked={checked.has(c.id)} onChange={() => toggleOne(c.id)} className="w-4 h-4 accent-red-600 cursor-pointer" />
+                            </td>
+                          )}
                           <td className="px-4 py-3">
                             <div className="font-medium text-ink">{c.name}</div>
                             {c.company && <div className="text-[12px] text-ink-muted">{c.company}</div>}
@@ -486,6 +534,17 @@ export default function CustomersPage() {
                           </td>
                           <td className="px-4 py-3"><WorkDates start={s.startDate} end={s.endDate} done={s.workDone} /></td>
                           <td className="px-4 py-3 text-ink-muted">{fmtDate(c.createdAt)}</td>
+                          {canDelete && (
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                onClick={(e) => { e.stopPropagation(); setConfirmDel({ ids: [c.id], names: [c.name] }); }}
+                                title="Delete customer"
+                                className="w-8 h-8 rounded-md text-ink-muted hover:text-red-600 hover:bg-red-50 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4 mx-auto" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -513,7 +572,36 @@ export default function CustomersPage() {
           onSuccess={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }}
         />
       )}
-      {selected && <CustomerDrawer customerId={selected} onClose={() => setSelected(null)} />}
+      {selected && (
+        <CustomerDrawer
+          customerId={selected}
+          onClose={() => setSelected(null)}
+          onDelete={canDelete ? (id, name) => setConfirmDel({ ids: [id], names: [name] }) : undefined}
+        />
+      )}
+      {confirmDel && (
+        <ConfirmDeleteModal
+          ids={confirmDel.ids}
+          names={confirmDel.names}
+          onClose={() => setConfirmDel(null)}
+          onDone={(deletedIds, failed) => {
+            setConfirmDel(null);
+            setChecked((prev) => { const n = new Set(prev); deletedIds.forEach((id) => n.delete(id)); return n; });
+            if (selected && deletedIds.includes(selected)) setSelected(null);
+            qc.invalidateQueries({ queryKey: ['customers'] });
+            setNotice(failed > 0
+              ? `${deletedIds.length} deleted, ${failed} could not be deleted (no permission or server error).`
+              : `${deletedIds.length} customer${deletedIds.length > 1 ? 's' : ''} deleted.`);
+          }}
+        />
+      )}
+      {notice && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] cp-fade-up">
+          <div className="px-4 py-2 rounded-full bg-ink text-white text-[13px] shadow-lg flex items-center gap-2">
+            <Check className="w-4 h-4 text-green-400" /> {notice}
+          </div>
+        </div>
+      )}
       {expenseOpen && canSeeReports && (
         <AddExpenseModal
           userName={authUser?.name || role || 'User'}
@@ -521,6 +609,66 @@ export default function CustomersPage() {
           onSuccess={() => { setExpenseOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }}
         />
       )}
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════
+//  Confirm Delete Modal
+// ═════════════════════════════════════════════════════════════
+function ConfirmDeleteModal({ ids, names, onClose, onDone }: { ids: string[]; names: string[]; onClose: () => void; onDone: (deletedIds: string[], failed: number) => void }) {
+  const [deleting, setDeleting] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState('');
+
+  const run = async () => {
+    setDeleting(true);
+    setError('');
+    const done: string[] = [];
+    let failed = 0;
+    let lastMsg = '';
+    for (const id of ids) {
+      try { await deleteCustomer(id); done.push(id); } catch (e: any) { failed += 1; lastMsg = e?.response?.data?.message || e?.message || ''; }
+      setProgress((p) => p + 1);
+    }
+    if (done.length === 0) {
+      setDeleting(false);
+      setProgress(0);
+      setError(lastMsg || 'Could not delete. You may not have permission.');
+      return;
+    }
+    onDone(done, failed);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/40 z-[70] flex items-center justify-center p-4 cp-fade" onClick={() => !deleting && onClose()}>
+      <div className="bg-white rounded-2xl shadow-2xl max-w-[440px] w-full cp-zoom-in" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 pt-5 pb-3 flex items-start gap-3">
+          <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0"><Trash2 className="w-5 h-5" /></div>
+          <div className="min-w-0">
+            <h2 className="text-[16px] font-semibold text-ink">Delete {ids.length > 1 ? `${ids.length} customers` : 'customer'}?</h2>
+            <p className="text-[13px] text-ink-muted mt-1">This permanently removes the customer with all workflow steps, payments and notes. It cannot be undone.</p>
+          </div>
+        </div>
+        <div className="px-5 pb-3">
+          <ul className="max-h-40 overflow-y-auto rounded-md border border-ink-border divide-y divide-ink-border text-[13px]">
+            {names.map((n, i) => <li key={ids[i]} className="px-3 py-1.5 text-ink truncate">{n}</li>)}
+          </ul>
+          {deleting && ids.length > 1 && (
+            <div className="mt-3">
+              <AnimatedBar pct={(progress / ids.length) * 100} className="bg-red-500" />
+              <div className="text-[11px] text-ink-muted mt-1">Deleting {progress} / {ids.length}…</div>
+            </div>
+          )}
+          {error && <div className="mt-3 text-[13px] text-danger bg-red-50 border border-red-200 rounded-md px-3 py-2 cp-shake">{error}</div>}
+        </div>
+        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border">
+          <button onClick={onClose} disabled={deleting} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-gray-50 disabled:opacity-50">Cancel</button>
+          <button onClick={run} disabled={deleting} className="h-10 px-5 rounded-md bg-red-600 text-white text-[13.5px] font-medium hover:bg-red-700 active:scale-[.97] transition-all disabled:opacity-60">
+            {deleting ? 'Deleting…' : 'Delete'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1212,7 +1360,7 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
 // ═════════════════════════════════════════════════════════════
 //  Customer Drawer
 // ═════════════════════════════════════════════════════════════
-function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: () => void }) {
+function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string; onClose: () => void; onDelete?: (id: string, name: string) => void }) {
   const qc = useQueryClient();
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [isEditingNote, setIsEditingNote] = useState(false);
@@ -1635,6 +1783,19 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                 </div>
               )}
             </section>
+
+            {/* ── Delete (Admin / BDM) ── */}
+            {onDelete && (
+              <section className="bg-white border border-red-200 rounded-xl p-4 flex items-center justify-between gap-3 cp-fade-up" style={{ animationDelay: '240ms' }}>
+                <div>
+                  <div className="text-[13.5px] font-semibold text-red-700">Delete this customer</div>
+                  <div className="text-[12px] text-ink-muted">Removes all workflow, payments and notes permanently.</div>
+                </div>
+                <button onClick={() => onDelete(customerId, c.name)} className="h-9 px-4 rounded-md bg-red-600 text-white text-[13px] font-medium hover:bg-red-700 active:scale-95 transition-all flex items-center gap-1.5 shrink-0">
+                  <Trash2 className="w-4 h-4" /> Delete
+                </button>
+              </section>
+            )}
           </div>
         )}
 
