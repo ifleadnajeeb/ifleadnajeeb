@@ -10,6 +10,15 @@ import type {
   ListCustomersQuery,
 } from './customer.schema.js';
 
+/**
+ * Deleted customers are "soft deleted": a marker is added to completedSteps and they are
+ * hidden everywhere below. Nothing linked to them (leads, tasks, activities…) has to be
+ * removed, so the database can never block the delete, and the auto-convert job does not
+ * re-create them (their leads stay linked).
+ */
+const DELETED_MARK = '__DELETED__';
+const NOT_DELETED = { NOT: { completedSteps: { has: DELETED_MARK } } };
+
 async function scopeFor(req: AuthRequest): Promise<any> {
   const u = req.user!;
   if (u.role === 'ADMIN') return {};
@@ -62,7 +71,7 @@ function toDTO(c: any) {
 export const customerService = {
   async list(req: AuthRequest, q: ListCustomersQuery) {
     const scope = await scopeFor(req);
-    const where: any = { ...scope };
+    const where: any = { ...scope, ...NOT_DELETED };
     if (q.search) {
       where.OR = [
         { name: { contains: q.search, mode: 'insensitive' } },
@@ -96,7 +105,7 @@ export const customerService = {
   async getById(req: AuthRequest, id: string) {
     const scope = await scopeFor(req);
     const c = await prisma.customer.findFirst({
-      where: { id, ...scope },
+      where: { id, ...scope, ...NOT_DELETED },
       include: {
         owner: { select: { id: true, name: true, email: true } },
         leads: {
@@ -156,13 +165,13 @@ export const customerService = {
   async create(req: AuthRequest, input: CreateCustomerInput) {
     const actor = req.user!;
 
-    // Duplicate check
+    // Duplicate check (deleted customers don't count)
     const dupWhere: any[] = [];
     if (input.phone) dupWhere.push({ phone: input.phone });
     if (input.email) dupWhere.push({ email: input.email });
     if (dupWhere.length) {
       const existing = await prisma.customer.findFirst({
-        where: { organizationId: actor.organizationId, OR: dupWhere },
+        where: { organizationId: actor.organizationId, OR: dupWhere, ...NOT_DELETED },
       });
       if (existing) throw new ConflictError(`Customer already exists: ${existing.name}`);
     }
@@ -199,7 +208,7 @@ export const customerService = {
 
   async update(req: AuthRequest, id: string, input: UpdateCustomerInput) {
     const scope = await scopeFor(req);
-    const existing = await prisma.customer.findFirst({ where: { id, ...scope } });
+    const existing = await prisma.customer.findFirst({ where: { id, ...scope, ...NOT_DELETED } });
     if (!existing) throw new NotFoundError('Customer not found');
 
     const updated = await prisma.customer.update({
@@ -222,10 +231,28 @@ export const customerService = {
   },
 
   async remove(req: AuthRequest, id: string) {
+    const actor = req.user!;
     const scope = await scopeFor(req);
-    const existing = await prisma.customer.findFirst({ where: { id, ...scope } });
+    const existing = await prisma.customer.findFirst({ where: { id, ...scope, ...NOT_DELETED } });
     if (!existing) throw new NotFoundError('Customer not found');
-    await prisma.customer.delete({ where: { id } });
+
+    // Soft delete: hide the customer everywhere (see DELETED_MARK at the top)
+    await prisma.customer.update({
+      where: { id },
+      data: { completedSteps: { push: DELETED_MARK } },
+    });
+
+    // Log entry is optional — never fail the delete because of it
+    await prisma.activity
+      .create({
+        data: {
+          organizationId: existing.organizationId,
+          type: 'customer.deleted',
+          title: `Customer "${existing.name}" deleted`,
+          userId: actor.id,
+        },
+      })
+      .catch(() => {});
   },
 
   /**
@@ -246,13 +273,13 @@ export const customerService = {
       throw new ConflictError('Lead is already converted to a customer');
     }
 
-    // Duplicate customer check
+    // Duplicate customer check (deleted customers don't count)
     const dupWhere: any[] = [];
     if (lead.phone) dupWhere.push({ phone: lead.phone });
     if (lead.email) dupWhere.push({ email: lead.email });
     if (dupWhere.length) {
       const existing = await prisma.customer.findFirst({
-        where: { organizationId: actor.organizationId, OR: dupWhere },
+        where: { organizationId: actor.organizationId, OR: dupWhere, ...NOT_DELETED },
       });
       if (existing) {
         // Link lead to the existing customer instead of creating duplicate
