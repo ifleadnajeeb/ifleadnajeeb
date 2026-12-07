@@ -5,10 +5,9 @@ import { usersService, AppUser, ROLE_LABEL, ROLE_COLOR } from '../services/users
 import { Users, ExternalLink, ShieldAlert, Briefcase } from 'lucide-react';
 
 const TABS_BY_ROLE: Record<string, Array<string>> = {
-  ADMIN:      ['ALL', 'SALES_HEAD', 'GM', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER', 'GRAPHIC_DESIGNER', 'VIDEO_EDITOR'],
-  CEO:        ['ALL', 'SALES_HEAD', 'GM', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER', 'GRAPHIC_DESIGNER', 'VIDEO_EDITOR'],
-  GM:         ['ALL', 'SALES_HEAD', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER'],
-  BDM:        ['ALL', 'SALES_HEAD', 'BDE'], 
+  ADMIN:      ['ALL', 'SALES_HEAD', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER', 'GRAPHIC_DESIGNER', 'VIDEO_EDITOR'],
+  CEO:        ['ALL', 'SALES_HEAD', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER', 'GRAPHIC_DESIGNER', 'VIDEO_EDITOR'],
+  BDM:        ['ALL', 'SALES_HEAD', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER'],
   SALES_HEAD: ['BDE'],
   BDE:        [],
 };

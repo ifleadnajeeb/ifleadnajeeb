@@ -1,3 +1,4 @@
+import { displayRole } from '@/features/users/services/users.service';
 import { useQuery } from '@tanstack/react-query';
 import { Flame, Trophy, Target, TrendingUp, Crown, Medal, Award, Clock, Zap, Phone, MessageCircle, User, CalendarClock, CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
@@ -210,7 +211,7 @@ export default function MissionsPage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-medium text-ink truncate">{row.name}{row.isMe && <span className="text-[11px] text-brand ml-1.5">(you)</span>}</div>
-                      <div className="text-[11px] text-ink-muted">{row.role}</div>
+                      <div className="text-[11px] text-ink-muted">{displayRole(row.role)}</div>
                     </div>
                     <div className="text-right">
                       <div className="text-[14px] font-bold text-ink">{row.xp}</div>

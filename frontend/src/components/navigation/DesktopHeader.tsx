@@ -1,3 +1,4 @@
+import { displayRole } from '@/features/users/services/users.service';
 import { Bell, LogOut, Search, Menu } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
 import { NotificationBell } from '@/features/notifications/components/NotificationBell';
@@ -52,7 +53,7 @@ export function DesktopHeader({ onOpenMobileMenu }: { onOpenMobileMenu?: () => v
               {user?.name}
             </div>
             <div className="text-[10.5px] text-ink-muted uppercase tracking-[0.12em]">
-              {typeof user?.role === 'object' ? user?.role?.name : user?.role}
+              {displayRole(user?.role)}
             </div>
           </div>
           <div

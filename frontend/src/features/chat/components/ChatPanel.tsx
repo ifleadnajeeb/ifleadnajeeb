@@ -1,3 +1,4 @@
+import { displayRole } from '@/features/users/services/users.service';
 import { useEffect, useRef, useState } from 'react';
 import {
   X, Send, Plus, Search, ArrowLeft, Users, User,
@@ -423,7 +424,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
                         <div className="text-[13.5px] font-medium text-ink truncate">
                           {u.name}
                         </div>
-                        <div className="text-[11.5px] text-ink-muted">{u.role}</div>
+                        <div className="text-[11.5px] text-ink-muted">{displayRole(u.role)}</div>
                       </div>
                       <User className="w-4 h-4 text-ink-muted" />
                     </button>

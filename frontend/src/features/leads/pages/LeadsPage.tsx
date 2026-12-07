@@ -1,4 +1,5 @@
 // @ts-nocheck — TODO: fix types
+import { displayRole } from '@/features/users/services/users.service';
 import { useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Phone, MessageCircle, User, Plus, X, Trash2, UserPlus, Tag , Upload, Download} from 'lucide-react';
@@ -626,7 +627,7 @@ function BulkAssignModal({
             >
               <option value="">— Pick a user —</option>
               {(Array.isArray(users) ? users : (users?.data || [])).map((u) => (
-                <option key={u.id} value={u.id}>{u.name} ({u.role})</option>
+                <option key={u.id} value={u.id}>{u.name} ({displayRole(u.role)})</option>
               ))}
             </select>
           )}

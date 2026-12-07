@@ -1,3 +1,4 @@
+import { displayRole } from '@/features/users/services/users.service';
 import { useEffect, useState } from 'react';
 import { Clock, LogIn, LogOut, Users, Wifi, TrendingUp, ChevronDown, ChevronRight } from 'lucide-react';
 import { api } from '@/shared/api/client';
@@ -135,7 +136,7 @@ export default function AttendancePage() {
                           {r.isOnline && <span className="text-[11px] text-emerald-600 font-semibold">ONLINE</span>}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-ink-muted">{r.role}</td>
+                      <td className="px-4 py-3 text-ink-muted">{displayRole(r.role)}</td>
                       <td className="px-4 py-3 text-emerald-700 font-medium">{fmtTime(r.firstLogin)}</td>
                       <td className="px-4 py-3 text-amber-700 font-medium">{fmtTime(r.lastLogout)}</td>
                       <td className="px-4 py-3 text-center text-ink">{r.loginCount}</td>

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, X, UserPlus, Pencil } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
-import { usersService, AppUser, ROLE_LABEL, ROLE_COLOR } from '../services/users.service';
+import { usersService, AppUser, ROLE_LABEL, ROLE_COLOR, displayRole } from '../services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { AccessDenied } from '@/shared/permissions/AccessDenied';
@@ -116,7 +116,7 @@ export default function UsersPage() {
                           ROLE_COLOR[u.role] || 'bg-gray-100 text-gray-700'
                         )}
                       >
-                        {ROLE_LABEL[typeof u.role === 'object' ? u.role?.name : u.role] || u.role?.name || u.role}
+                        {ROLE_LABEL[typeof u.role === 'object' ? u.role?.name : u.role] || displayRole(u.role)}
                       </span>
                     </td>
                     <td className="px-3 py-3">

@@ -1,3 +1,4 @@
+import { displayRole } from '@/features/users/services/users.service';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Filter } from 'lucide-react';
@@ -95,7 +96,7 @@ export default function AuditPage() {
                       {a.actor ? (
                         <div>
                           <div className="text-ink font-medium text-[13px]">{a.actor.name}</div>
-                          <div className="text-[11.5px] text-ink-muted">{a.actor.role}</div>
+                          <div className="text-[11.5px] text-ink-muted">{displayRole(a.actor.role)}</div>
                         </div>
                       ) : (
                         <span className="text-ink-muted text-[12.5px]">system</span>

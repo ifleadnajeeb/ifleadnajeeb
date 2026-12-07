@@ -1,3 +1,4 @@
+import { displayRole } from '@/features/users/services/users.service';
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format, getDaysInMonth, isSunday, isAfter, isBefore, setHours, setMinutes } from 'date-fns';
@@ -155,7 +156,7 @@ export default function AttendancePage() {
     
     doc.setFontSize(14);
     doc.setTextColor(0);
-    doc.text(`${userRow.user?.name} (${userRow.user?.role?.name || userRow.user?.role})`, 14, 32);
+    doc.text(`${userRow.user?.name} (${displayRole(userRow.user?.role)})`, 14, 32);
     
     doc.setFontSize(10);
     doc.setTextColor(100);
@@ -224,7 +225,7 @@ export default function AttendancePage() {
 
       doc.setFontSize(14);
       doc.setTextColor(0);
-      doc.text(`${index + 1}. ${userRow.user?.name} (${userRow.user?.role?.name || userRow.user?.role})`, 14, currentY);
+      doc.text(`${index + 1}. ${userRow.user?.name} (${displayRole(userRow.user?.role)})`, 14, currentY);
       
       doc.setFontSize(10);
       doc.setTextColor(100);
@@ -355,7 +356,7 @@ export default function AttendancePage() {
                         </div>
                         <div>
                           <p className="font-semibold text-ink">{row.user?.name}</p>
-                          <p className="text-[11.5px] text-ink-muted uppercase mt-0.5">{row.user?.role?.name || row.user?.role}</p>
+                          <p className="text-[11.5px] text-ink-muted uppercase mt-0.5">{displayRole(row.user?.role)}</p>
                         </div>
                       </div>
                     </td>

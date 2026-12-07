@@ -7,7 +7,7 @@ import {
 } from 'recharts';
 import { reportsService, FUNNEL_COLORS, SOURCE_COLORS, PRIORITY_COLORS, TASK_COLORS } from '../services/reports.service';
 import html2canvas from 'html2canvas';
-import { usersService, type AppUser, ROLE_LABEL } from '@/features/users/services/users.service';
+import { usersService, type AppUser, ROLE_LABEL, displayRole } from '@/features/users/services/users.service';
 import { useAuth } from '@/app/providers/auth-provider';
 import { useParams, useNavigate } from 'react-router-dom';
 import jsPDF from 'jspdf';
@@ -373,7 +373,7 @@ export default function ReportsPage() {
                       )}>{i + 1}</span>
                     </td>
                     <td className="px-4 py-2.5 font-medium text-ink">{p.name}</td>
-                    <td className="px-4 py-2.5 text-ink-muted text-[12.5px]">{p.role}</td>
+                    <td className="px-4 py-2.5 text-ink-muted text-[12.5px]">{displayRole(p.role)}</td>
                     <td className="px-4 py-2.5 text-right font-semibold text-ink">{p.leadCount}</td>
                     <td className="px-4 py-2.5 text-right text-ink-muted">{p.xp}</td>
                   </tr>

@@ -15,10 +15,17 @@ export interface AppUser {
 export const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Admin',
   CEO: 'CEO',
-  BDM: 'BDM',
+  BDM: 'GM',
   SALES_HEAD: 'Sales Head',
   BDE: 'BDE',
 };
+
+/** Name shown on screen for a role (BDM is shown as GM). Accepts a role string or { name }. */
+export function displayRole(role: any): string {
+  const r = typeof role === 'object' && role ? role.name : role;
+  if (!r) return '';
+  return r === 'BDM' ? 'GM' : String(r);
+}
 
 export const ROLE_COLOR: Record<string, string> = {
   ADMIN: 'bg-red-100 text-red-700',

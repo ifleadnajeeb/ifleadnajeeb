@@ -35,7 +35,7 @@ export default function RolesPage() {
                   </div>
                   <div>
                     <div className="text-[15px] font-semibold text-ink">{ROLE_LABEL[r.name] || r.name}</div>
-                    <div className="text-[12px] text-ink-muted">Level {r.level} · {r.name}</div>
+                    <div className="text-[12px] text-ink-muted">Level {r.level} · {r.name === 'BDM' ? 'GM' : r.name}</div>
                   </div>
                 </div>
               </div>
