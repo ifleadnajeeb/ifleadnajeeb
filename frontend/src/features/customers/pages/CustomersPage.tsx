@@ -38,8 +38,14 @@ const SERVICE_CATALOG: Record<string, ServiceItem[]> = {
     { name: 'Company Registration', options: ['Private Limited', 'LLP', 'Partnership', 'OPC'] },
     { name: 'FSSAI', options: ['Central', 'State', 'Basic'] },
   ],
-  DIGITAL_SOLUTION: [{ name: 'Web Development' }, { name: 'Logo Design' }, { name: 'Marketing' }],
-  SOFTWARE_SOLUTION: [],
+  DIGITAL_SOLUTION: [
+    { name: 'Web Development' },
+    { name: 'Logo Design' },
+    { name: 'Design' },
+    { name: 'Video Production' },
+    { name: 'Marketing' },
+  ],
+  SOFTWARE_SOLUTION: [{ name: 'ERP' }, { name: 'CRM' }, { name: 'Custom Software' }],
 };
 const svcKey = (name: string, option?: string) => (option ? `${name} - ${option}` : name);
 /** serviceType is saved as one text: "Trademark, GST, FSSAI - State" */
@@ -104,7 +110,14 @@ function fmtDate(iso?: string) {
  */
 type Payment = { step: string; amount: number; date: string };
 
-function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINESS_SOLUTION') {
+/** Work step done for one service of a package: "SVC::GST::Drafting" */
+const svcStepKey = (service: string, step: string) => `SVC::${service}::${step}`;
+
+/**
+ * Package mode: when a customer has 2+ services, the work steps (non-payment steps) are tracked
+ * separately for every service, while Advance Payment and Balance Payment stay shared.
+ */
+function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINESS_SOLUTION', serviceType?: string | null) {
   let totalValue = 0;
   let totalPaid = 0;
   const stepMap: Record<string, { completed: boolean; amount?: number; date?: string }> = {};
@@ -112,8 +125,12 @@ function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINES
   let startDate = '';
   let endDate = '';
 
+  const svcKeys = new Set<string>();
+
   (steps || []).forEach((s) => {
-    if (s.startsWith(START_KEY)) {
+    if (s.startsWith('SVC::')) {
+      svcKeys.add(s);
+    } else if (s.startsWith(START_KEY)) {
       startDate = s.slice(START_KEY.length);
     } else if (s.startsWith(END_KEY)) {
       endDate = s.slice(END_KEY.length);
@@ -131,17 +148,39 @@ function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINES
   });
 
   const flow = WORKFLOWS[businessType as BusinessType] || WORKFLOWS.BUSINESS_SOLUTION;
-  const totalSteps = flow.length;
-  const completedCount = flow.filter((s) => stepMap[s]?.completed).length;
+  const services = parseServices(serviceType);
+  const isPackage = services.length >= 2;
+  const paySteps = flow.filter(isPaymentStep);
+  const workSteps = flow.filter((st) => !isPaymentStep(st));
+
+  // A service step is done if it was ticked for that service (or, for older data, ticked for the whole customer)
+  const svcDone: Record<string, boolean> = {};
+  const svcProgress = services.map((svc) => {
+    let done = 0;
+    workSteps.forEach((st) => {
+      const k = svcStepKey(svc, st);
+      svcDone[k] = svcKeys.has(k) || !!stepMap[st]?.completed;
+      if (svcDone[k]) done += 1;
+    });
+    return { service: svc, done, total: workSteps.length };
+  });
+
+  const totalSteps = isPackage ? paySteps.length + services.length * workSteps.length : flow.length;
+  const completedCount = isPackage
+    ? paySteps.filter((st) => stepMap[st]?.completed).length + svcProgress.reduce((a, x) => a + x.done, 0)
+    : flow.filter((st) => stepMap[st]?.completed).length;
   const pending = Math.max(0, totalValue - totalPaid);
   const collectedPct = totalValue > 0 ? Math.min(100, (totalPaid / totalValue) * 100) : 0;
 
   let payStatus: 'NOT_SET' | 'UNPAID' | 'PARTIAL' | 'PAID' = 'NOT_SET';
   if (totalValue > 0) payStatus = totalPaid <= 0 ? 'UNPAID' : pending <= 0 ? 'PAID' : 'PARTIAL';
 
-  const workDone = !!stepMap[flow[flow.length - 1]]?.completed;
+  const workDone = isPackage ? svcProgress.every((x) => x.done === x.total) : !!stepMap[flow[flow.length - 1]]?.completed;
 
-  return { totalValue, totalPaid, pending, stepMap, payments, totalSteps, completedCount, collectedPct, payStatus, startDate, endDate, workDone };
+  return {
+    totalValue, totalPaid, pending, stepMap, payments, totalSteps, completedCount, collectedPct, payStatus, startDate, endDate, workDone,
+    services, isPackage, workSteps, svcDone, svcProgress,
+  };
 }
 
 /** The list API caps pageSize at 100 — fetch every page so reports include all customers. */
@@ -579,7 +618,7 @@ export default function CustomersPage() {
                   </thead>
                   <tbody>
                     {displayedCustomers.map((c: any, i: number) => {
-                      const s = parseWorkflowData(c.completedSteps, typeOf(c));
+                      const s = parseWorkflowData(c.completedSteps, typeOf(c), c.serviceType);
                       return (
                         <tr
                           key={c.id}
@@ -604,6 +643,7 @@ export default function CustomersPage() {
                           <td className="px-4 py-3">
                             <div className="flex flex-col gap-1 w-28">
                               <span className="text-[12px] font-medium text-ink">{s.completedCount} / {s.totalSteps} steps</span>
+                              {s.isPackage && <span className="text-[10.5px] text-brand font-medium">Package · {s.services.length} services</span>}
                               <AnimatedBar pct={(s.completedCount / s.totalSteps) * 100} className={s.completedCount === s.totalSteps ? 'bg-green-500' : 'bg-brand'} />
                             </div>
                           </td>
@@ -877,7 +917,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
     };
     (allCustomers || []).forEach((c: any) => {
       const t = typeOf(c);
-      const s = parseWorkflowData(c.completedSteps, t);
+      const s = parseWorkflowData(c.completedSteps, t, c.serviceType);
       out.totalValue += s.totalValue;
       out.totalPaid += s.totalPaid;
       out.totalPending += s.pending;
@@ -1509,7 +1549,7 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
   const c: any = data;
   const currentBusinessType = typeOf(c);
   const workflowSteps = WORKFLOWS[currentBusinessType];
-  const wf = parseWorkflowData(localSteps, currentBusinessType);
+  const wf = parseWorkflowData(localSteps, currentBusinessType, c?.serviceType);
   const customerWorks = (((worksData as any)?.data || worksData || []) as any[]).filter((t: any) => t.customerId === customerId);
 
   // ── persistence ──
@@ -1527,6 +1567,26 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
       setToast(e?.response?.data?.message || 'Could not save. Please try again.');
       return false;
     }
+  };
+
+  /** Package mode: tick / untick one work step for one service */
+  const toggleSvcStep = async (svc: string, step: string) => {
+    const key = svcStepKey(svc, step);
+    const done = !!wf.svcDone[key];
+    let next = [...localSteps];
+    if (done) {
+      next = next.filter((x) => x !== key);
+      if (next.includes(step)) {
+        // older data: the step was ticked for the whole customer → keep it for the other services only
+        next = next.filter((x) => x !== step);
+        wf.services.filter((o) => o !== svc).forEach((o) => { const k = svcStepKey(o, step); if (!next.includes(k)) next.push(k); });
+      }
+    } else {
+      next.push(key);
+    }
+    setBusyStep(key);
+    await saveSteps(next, `${svc}: ${step} ${done ? 'marked not done' : 'done'}`);
+    setBusyStep(null);
   };
 
   const withoutStep = (steps: string[], step: string) => steps.filter((s) => s !== step && !s.startsWith(`${step}|`));
@@ -1627,7 +1687,10 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
     } catch { setToast('Could not save notes'); } finally { setSavingNote(false); }
   };
 
-  const firstOpenIdx = workflowSteps.findIndex((s) => !wf.stepMap[s]?.completed);
+  const stepDoneAll = (st: string) =>
+    wf.isPackage && !isPaymentStep(st) ? wf.services.every((svc) => wf.svcDone[svcStepKey(svc, st)]) : !!wf.stepMap[st]?.completed;
+  const firstOpenIdx = workflowSteps.findIndex((s) => !stepDoneAll(s));
+  const firstWorkStep = workflowSteps.find((s) => !isPaymentStep(s));
 
   return (
     <>
@@ -1797,6 +1860,74 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
               {/* Steps timeline */}
               <ol className="mt-4 relative">
                 {workflowSteps.map((step, idx) => {
+                  // Package: all work steps are shown once, grouped per service
+                  if (wf.isPackage && !isPaymentStep(step)) {
+                    if (step !== firstWorkStep) return null;
+                    const allDone = wf.svcProgress.every((x) => x.done === x.total);
+                    const doneSteps = wf.svcProgress.reduce((a, x) => a + x.done, 0);
+                    const totalSvcSteps = wf.svcProgress.reduce((a, x) => a + x.total, 0);
+                    return (
+                      <li key="__package" className="relative pl-11 pb-4">
+                        <span className={cn('absolute left-[15px] top-8 bottom-0 w-0.5 transition-colors duration-500', allDone ? 'bg-green-400' : 'bg-gray-200')} />
+                        <div className={cn('absolute left-0 top-0 w-8 h-8 rounded-full border-2 flex items-center justify-center', allDone ? 'bg-green-500 border-green-500 text-white' : 'bg-white border-brand text-brand ring-4 ring-brand/10')}>
+                          {allDone ? <Check className="w-4 h-4 cp-pop" strokeWidth={3} /> : <Briefcase className="w-4 h-4" />}
+                        </div>
+                        <div className={cn('rounded-lg border p-3 transition-all', allDone ? 'border-green-100 bg-green-50/50' : 'border-brand/30 bg-white shadow-sm')}>
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span className={cn('text-[14px] font-semibold', allDone ? 'text-green-700' : 'text-ink')}>Package work · {wf.services.length} services</span>
+                            <span className="text-[11.5px] text-ink-muted">{doneSteps} / {totalSvcSteps} done</span>
+                          </div>
+                          <AnimatedBar pct={totalSvcSteps ? (doneSteps / totalSvcSteps) * 100 : 0} className={allDone ? 'bg-green-500' : 'bg-brand'} />
+                          <div className="space-y-2.5 mt-3">
+                            {wf.svcProgress.map((sp, si) => {
+                              const svcAll = sp.done === sp.total;
+                              const nextIdx = wf.workSteps.findIndex((w) => !wf.svcDone[svcStepKey(sp.service, w)]);
+                              return (
+                                <div key={sp.service} className={cn('rounded-lg border p-3 cp-fade-up', svcAll ? 'border-green-200 bg-green-50/60' : 'border-ink-border bg-white')} style={{ animationDelay: `${si * 50}ms` }}>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className={cn('text-[13px] font-semibold flex items-center gap-1.5', svcAll ? 'text-green-700' : 'text-ink')}>
+                                      {svcAll && <Check className="w-3.5 h-3.5 cp-pop" strokeWidth={3} />}{sp.service}
+                                    </span>
+                                    <span className={cn('text-[11px] font-medium px-2 py-0.5 rounded-full', svcAll ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink-muted')}>
+                                      {svcAll ? 'Completed' : `${sp.done} / ${sp.total}`}
+                                    </span>
+                                  </div>
+                                  <div className="mt-2"><AnimatedBar pct={(sp.done / sp.total) * 100} className={svcAll ? 'bg-green-500' : 'bg-brand'} height="h-1" /></div>
+                                  <div className="flex flex-wrap gap-1.5 mt-2.5">
+                                    {wf.workSteps.map((w, wi) => {
+                                      const k = svcStepKey(sp.service, w);
+                                      const d = !!wf.svcDone[k];
+                                      const isNextStep = wi === nextIdx;
+                                      return (
+                                        <button
+                                          key={w}
+                                          type="button"
+                                          onClick={() => toggleSvcStep(sp.service, w)}
+                                          disabled={busyStep === k}
+                                          title={d ? 'Click to undo' : 'Click to mark done'}
+                                          className={cn(
+                                            'inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[12px] font-medium transition-all active:scale-95',
+                                            d ? 'bg-green-500 border-green-500 text-white'
+                                              : isNextStep ? 'bg-white border-brand text-brand ring-2 ring-brand/10'
+                                                : 'bg-white border-ink-border text-ink-muted hover:text-ink hover:bg-gray-50',
+                                            busyStep === k && 'animate-pulse',
+                                          )}
+                                        >
+                                          {d ? <Check className="w-3 h-3" strokeWidth={3} /> : <span className="text-[10px] font-semibold">{wi + 1}</span>}
+                                          {w}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  }
+
                   const info = wf.stepMap[step];
                   const done = !!info?.completed;
                   const amount = info?.amount;
