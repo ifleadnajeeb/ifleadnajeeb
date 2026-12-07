@@ -4,6 +4,17 @@ import { prisma } from '../config/database.js';
 import { env } from '../config/env.js';
 import { UnauthorizedError, ForbiddenError } from '../shared/errors.js';
 
+/**
+ * Permissions given in code on top of the ones stored in the database
+ * (so they work without re-running the seed). Sales Head gets the same
+ * Customers page access as BDE.
+ */
+const CUSTOMER_ACCESS = ['customers:read', 'customers:create', 'customers:update', 'customers:delete'];
+export const EXTRA_PERMISSIONS: Record<string, string[]> = {
+  SALES_HEAD: CUSTOMER_ACCESS,
+  BDE: CUSTOMER_ACCESS,
+};
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -68,9 +79,10 @@ export async function authenticate(
       organizationId: user.organizationId,
       teamId: user.teamId ?? undefined,
       managerId: user.managerId ?? undefined,
-      permissions: new Set(
-        user.role.permissions.map((rp) => rp.permission.key)
-      ),
+      permissions: new Set([
+        ...user.role.permissions.map((rp) => rp.permission.key),
+        ...(EXTRA_PERMISSIONS[user.role.name] ?? []),
+      ]),
     };
     req.sessionId = session.id;
 

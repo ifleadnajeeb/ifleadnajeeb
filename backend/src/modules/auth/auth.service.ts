@@ -1,3 +1,4 @@
+import { EXTRA_PERMISSIONS } from '../../middleware/auth.middleware.js';
 import { attendanceService } from '../attendance/attendance.service.js';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
@@ -153,6 +154,9 @@ export async function me(userId: string) {
     name: user.name,
     email: user.email,
     role: user.role.name,
-    permissions: user.role.permissions.map((rp) => rp.permission.key),
+    permissions: [
+      ...user.role.permissions.map((rp) => rp.permission.key),
+      ...(EXTRA_PERMISSIONS[user.role.name] ?? []),
+    ],
   };
 }
