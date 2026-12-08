@@ -11,7 +11,7 @@ import { UnauthorizedError, ForbiddenError } from '../shared/errors.js';
  */
 const CUSTOMER_ACCESS = ['customers:read', 'customers:create', 'customers:update', 'customers:delete'];
 export const EXTRA_PERMISSIONS: Record<string, string[]> = {
-  SALES_HEAD: CUSTOMER_ACCESS,
+  SALES_HEAD: [...CUSTOMER_ACCESS, 'leads:create'],
   BDE: CUSTOMER_ACCESS,
 };
 

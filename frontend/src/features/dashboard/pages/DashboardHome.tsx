@@ -11,6 +11,7 @@ import { operationsService } from '@/features/operations/services/operations.ser
 import { tasksService } from '@/features/tasks/services/tasks.service';
 import { customersService } from '@/features/customers/services/customers.service';
 import EmployeeDashboard from './EmployeeDashboard';
+import AdminDashboard from './AdminDashboard';
 
 export default function DashboardHome() {
   const { user } = useAuth();
@@ -20,6 +21,11 @@ export default function DashboardHome() {
   // Route to Employee Dashboard
   if (['WEB_DEVELOPER', 'SOFTWARE_DEVELOPER', 'DIGITAL_MARKETER', 'CONTENT_CREATOR', 'VIDEO_EDITOR', 'GRAPHIC_DESIGNER'].includes(user.role)) {
     return <EmployeeDashboard />;
+  }
+
+  // Route to Admin / CEO God-View dashboard
+  if (['ADMIN', 'CEO'].includes(user.role)) {
+    return <AdminDashboard />;
   }
 
   // Route to OP Manager Dashboard

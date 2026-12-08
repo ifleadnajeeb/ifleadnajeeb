@@ -27,6 +27,7 @@ import userRoutes from './modules/users/user.routes.js';
 import metaRoutes from './modules/meta/meta.routes.js';
 import reportsRoutes from './modules/reports/reports.routes.js';
 import dashboardRoutes from './modules/dashboard/dashboard.routes.js';
+import adminDashboardRoutes from './modules/dashboard/admin-dashboard.routes.js';
 import chatRoutes from './modules/chat/chat.routes.js';
 import configRoutes from './modules/config/config.routes.js';
 
@@ -67,6 +68,7 @@ app.use('/api/users', userRoutes);
   app.use('/api/operations', operationsRoutes);
 app.use('/api/meta', metaRoutes);
 app.use('/api/reports', reportsRoutes);
+app.use('/api/dashboard/admin', adminDashboardRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/config', configRoutes);
