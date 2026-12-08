@@ -1510,6 +1510,10 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
   const [editingServices, setEditingServices] = useState(false);
   const [svcDraft, setSvcDraft] = useState<string[]>([]);
   const [savingSvc, setSavingSvc] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileDraft, setProfileDraft] = useState({ name: '', phone: '', email: '', company: '', address: '' });
+  const [profileError, setProfileError] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const [editingTotal, setEditingTotal] = useState(false);
   const [totalValueInput, setTotalValueInput] = useState('');
@@ -1677,6 +1681,30 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
     } catch { setToast('Could not save services'); } finally { setSavingSvc(false); }
   };
 
+  const startEditProfile = () => {
+    setProfileDraft({ name: c?.name ?? '', phone: c?.phone ?? '', email: c?.email ?? '', company: c?.company ?? '', address: (c as any)?.address ?? '' });
+    setProfileError('');
+    setEditingProfile(true);
+  };
+
+  const saveProfile = async () => {
+    const d = { name: profileDraft.name.trim(), phone: profileDraft.phone.trim(), email: profileDraft.email.trim(), company: profileDraft.company.trim(), address: profileDraft.address.trim() };
+    if (d.name.length < 2) { setProfileError('Name must be at least 2 characters.'); return; }
+    if (d.phone && (d.phone.length < 6 || d.phone.length > 20)) { setProfileError('Phone number must be 6 to 20 characters.'); return; }
+    if (d.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { setProfileError('Please enter a valid email address.'); return; }
+    setSavingProfile(true);
+    setProfileError('');
+    try {
+      await customersService.update(customerId, d as any);
+      qc.invalidateQueries({ queryKey: ['customer', customerId] });
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      setEditingProfile(false);
+      setToast('Customer details saved');
+    } catch (e: any) {
+      setProfileError(e?.response?.data?.error?.message || e?.response?.data?.message || 'Could not save details. Please try again.');
+    } finally { setSavingProfile(false); }
+  };
+
   const saveNote = async () => {
     setSavingNote(true);
     try {
@@ -1712,10 +1740,47 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
           <div className="p-5 space-y-4">
             {/* ── Profile ── */}
             <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up">
-              <div className="grid grid-cols-[120px_1fr] gap-y-2 text-[13.5px]">
-                <span className="text-ink-muted">Phone</span><span className="text-ink">{c.phone ?? '—'}</span>
-                <span className="text-ink-muted">Email</span><span className="text-ink break-all">{c.email ?? '—'}</span>
-                <span className="text-ink-muted">Company</span><span className="text-ink">{c.company ?? '—'}</span>
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[13px] font-semibold text-ink flex items-center gap-1.5"><User className="w-4 h-4 text-brand" /> Customer Details</span>
+                {!editingProfile && (
+                  <button onClick={startEditProfile} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium">
+                    <Edit2 className="w-3 h-3" /> Edit
+                  </button>
+                )}
+              </div>
+              {editingProfile && (
+                <div className="space-y-3 mb-4 cp-fade">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {([
+                      ['name', 'Name *', 'text'],
+                      ['phone', 'Phone', 'tel'],
+                      ['email', 'Email', 'email'],
+                      ['company', 'Company', 'text'],
+                    ] as const).map(([k, label, type]) => (
+                      <div key={k}>
+                        <label className="block text-[12px] text-ink-muted mb-1">{label}</label>
+                        <input type={type} value={profileDraft[k]} onChange={(e) => setProfileDraft({ ...profileDraft, [k]: e.target.value })}
+                          className="w-full px-3 py-2 text-[13.5px] border border-ink-border rounded-md focus:outline-none focus:border-brand" />
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <label className="block text-[12px] text-ink-muted mb-1">Address</label>
+                    <textarea rows={2} value={profileDraft.address} onChange={(e) => setProfileDraft({ ...profileDraft, address: e.target.value })}
+                      className="w-full px-3 py-2 text-[13.5px] border border-ink-border rounded-md focus:outline-none focus:border-brand" />
+                  </div>
+                  {profileError && <div className="text-[12.5px] text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">{profileError}</div>}
+                  <div className="flex justify-end gap-2">
+                    <button onClick={() => setEditingProfile(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
+                    <button onClick={saveProfile} disabled={savingProfile} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingProfile ? 'Saving…' : 'Save Details'}</button>
+                  </div>
+                </div>
+              )}
+              <div className={`grid grid-cols-[120px_1fr] gap-y-2 text-[13.5px] ${editingProfile ? 'hidden' : ''}`}>
+                <span className="text-ink-muted">Phone</span><span className="text-ink">{c.phone || '—'}</span>
+                <span className="text-ink-muted">Email</span><span className="text-ink break-all">{c.email || '—'}</span>
+                <span className="text-ink-muted">Company</span><span className="text-ink">{c.company || '—'}</span>
+                {(c as any).address && <><span className="text-ink-muted">Address</span><span className="text-ink whitespace-pre-line">{(c as any).address}</span></>}
                 <span className="text-ink-muted">Business</span><span className="text-brand font-medium">{TYPE_LABEL[currentBusinessType]}</span>
                 {c.owner?.name && <><span className="text-ink-muted">Owner</span><span className="text-ink">{c.owner.name}</span></>}
                 <span className="text-ink-muted">Created</span><span className="text-ink">{fmtDate(c.createdAt)}</span>

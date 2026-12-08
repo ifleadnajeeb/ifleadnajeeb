@@ -1,0 +1,257 @@
+diff --git a/frontend/src/components/navigation/DesktopHeader.tsx b/frontend/src/components/navigation/DesktopHeader.tsx
+index c786f09..6cc3b84 100644
+--- a/frontend/src/components/navigation/DesktopHeader.tsx
++++ b/frontend/src/components/navigation/DesktopHeader.tsx
+@@ -1,3 +1,4 @@
++import { displayRole } from '@/features/users/services/users.service';
+ import { Bell, LogOut, Search, Menu } from 'lucide-react';
+ import { useAuth } from '@/app/providers/auth-provider';
+ import { NotificationBell } from '@/features/notifications/components/NotificationBell';
+@@ -52,7 +53,7 @@ export function DesktopHeader({ onOpenMobileMenu }: { onOpenMobileMenu?: () => v
+               {user?.name}
+             </div>
+             <div className="text-[10.5px] text-ink-muted uppercase tracking-[0.12em]">
+-              {typeof user?.role === 'object' ? user?.role?.name : user?.role}
++              {displayRole(user?.role)}
+             </div>
+           </div>
+           <div
+diff --git a/frontend/src/features/attendance/pages/AttendancePage.tsx b/frontend/src/features/attendance/pages/AttendancePage.tsx
+index 00b4e21..7e9e328 100644
+--- a/frontend/src/features/attendance/pages/AttendancePage.tsx
++++ b/frontend/src/features/attendance/pages/AttendancePage.tsx
+@@ -1,3 +1,4 @@
++import { displayRole } from '@/features/users/services/users.service';
+ import { useState, useMemo } from 'react';
+ import { useQuery } from '@tanstack/react-query';
+ import { format, getDaysInMonth, isSunday, isAfter, isBefore, setHours, setMinutes } from 'date-fns';
+@@ -155,7 +156,7 @@ export default function AttendancePage() {
+     
+     doc.setFontSize(14);
+     doc.setTextColor(0);
+-    doc.text(`${userRow.user?.name} (${userRow.user?.role?.name || userRow.user?.role})`, 14, 32);
++    doc.text(`${userRow.user?.name} (${displayRole(userRow.user?.role)})`, 14, 32);
+     
+     doc.setFontSize(10);
+     doc.setTextColor(100);
+@@ -224,7 +225,7 @@ export default function AttendancePage() {
+ 
+       doc.setFontSize(14);
+       doc.setTextColor(0);
+-      doc.text(`${index + 1}. ${userRow.user?.name} (${userRow.user?.role?.name || userRow.user?.role})`, 14, currentY);
++      doc.text(`${index + 1}. ${userRow.user?.name} (${displayRole(userRow.user?.role)})`, 14, currentY);
+       
+       doc.setFontSize(10);
+       doc.setTextColor(100);
+@@ -355,7 +356,7 @@ export default function AttendancePage() {
+                         </div>
+                         <div>
+                           <p className="font-semibold text-ink">{row.user?.name}</p>
+-                          <p className="text-[11.5px] text-ink-muted uppercase mt-0.5">{row.user?.role?.name || row.user?.role}</p>
++                          <p className="text-[11.5px] text-ink-muted uppercase mt-0.5">{displayRole(row.user?.role)}</p>
+                         </div>
+                       </div>
+                     </td>
+diff --git a/frontend/src/features/audit/pages/AttendancePage.tsx b/frontend/src/features/audit/pages/AttendancePage.tsx
+index 187f15c..f1cb712 100644
+--- a/frontend/src/features/audit/pages/AttendancePage.tsx
++++ b/frontend/src/features/audit/pages/AttendancePage.tsx
+@@ -1,3 +1,4 @@
++import { displayRole } from '@/features/users/services/users.service';
+ import { useEffect, useState } from 'react';
+ import { Clock, LogIn, LogOut, Users, Wifi, TrendingUp, ChevronDown, ChevronRight } from 'lucide-react';
+ import { api } from '@/shared/api/client';
+@@ -135,7 +136,7 @@ export default function AttendancePage() {
+                           {r.isOnline && <span className="text-[11px] text-emerald-600 font-semibold">ONLINE</span>}
+                         </span>
+                       </td>
+-                      <td className="px-4 py-3 text-ink-muted">{r.role}</td>
++                      <td className="px-4 py-3 text-ink-muted">{displayRole(r.role)}</td>
+                       <td className="px-4 py-3 text-emerald-700 font-medium">{fmtTime(r.firstLogin)}</td>
+                       <td className="px-4 py-3 text-amber-700 font-medium">{fmtTime(r.lastLogout)}</td>
+                       <td className="px-4 py-3 text-center text-ink">{r.loginCount}</td>
+diff --git a/frontend/src/features/audit/pages/AuditPage.tsx b/frontend/src/features/audit/pages/AuditPage.tsx
+index 2cb7a0f..8bdda2e 100644
+--- a/frontend/src/features/audit/pages/AuditPage.tsx
++++ b/frontend/src/features/audit/pages/AuditPage.tsx
+@@ -1,3 +1,4 @@
++import { displayRole } from '@/features/users/services/users.service';
+ import { useState } from 'react';
+ import { useQuery } from '@tanstack/react-query';
+ import { Search, Filter } from 'lucide-react';
+@@ -95,7 +96,7 @@ export default function AuditPage() {
+                       {a.actor ? (
+                         <div>
+                           <div className="text-ink font-medium text-[13px]">{a.actor.name}</div>
+-                          <div className="text-[11.5px] text-ink-muted">{a.actor.role}</div>
++                          <div className="text-[11.5px] text-ink-muted">{displayRole(a.actor.role)}</div>
+                         </div>
+                       ) : (
+                         <span className="text-ink-muted text-[12.5px]">system</span>
+diff --git a/frontend/src/features/chat/components/ChatPanel.tsx b/frontend/src/features/chat/components/ChatPanel.tsx
+index 78133c3..aae6708 100644
+--- a/frontend/src/features/chat/components/ChatPanel.tsx
++++ b/frontend/src/features/chat/components/ChatPanel.tsx
+@@ -1,3 +1,4 @@
++import { displayRole } from '@/features/users/services/users.service';
+ import { useEffect, useRef, useState } from 'react';
+ import {
+   X, Send, Plus, Search, ArrowLeft, Users, User,
+@@ -423,7 +424,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
+                         <div className="text-[13.5px] font-medium text-ink truncate">
+                           {u.name}
+                         </div>
+-                        <div className="text-[11.5px] text-ink-muted">{u.role}</div>
++                        <div className="text-[11.5px] text-ink-muted">{displayRole(u.role)}</div>
+                       </div>
+                       <User className="w-4 h-4 text-ink-muted" />
+                     </button>
+diff --git a/frontend/src/features/leads/pages/LeadsPage.tsx b/frontend/src/features/leads/pages/LeadsPage.tsx
+index 1f41986..b195d20 100644
+--- a/frontend/src/features/leads/pages/LeadsPage.tsx
++++ b/frontend/src/features/leads/pages/LeadsPage.tsx
+@@ -1,4 +1,5 @@
+ // @ts-nocheck — TODO: fix types
++import { displayRole } from '@/features/users/services/users.service';
+ import { useState, useMemo } from 'react';
+ import { useQuery, useQueryClient } from '@tanstack/react-query';
+ import { Phone, MessageCircle, User, Plus, X, Trash2, UserPlus, Tag , Upload, Download} from 'lucide-react';
+@@ -626,7 +627,7 @@ function BulkAssignModal({
+             >
+               <option value="">— Pick a user —</option>
+               {(Array.isArray(users) ? users : (users?.data || [])).map((u) => (
+-                <option key={u.id} value={u.id}>{u.name} ({u.role})</option>
++                <option key={u.id} value={u.id}>{u.name} ({displayRole(u.role)})</option>
+               ))}
+             </select>
+           )}
+diff --git a/frontend/src/features/missions/pages/MissionsPage.tsx b/frontend/src/features/missions/pages/MissionsPage.tsx
+index 0cc0199..d9fa3ee 100644
+--- a/frontend/src/features/missions/pages/MissionsPage.tsx
++++ b/frontend/src/features/missions/pages/MissionsPage.tsx
+@@ -1,3 +1,4 @@
++import { displayRole } from '@/features/users/services/users.service';
+ import { useQuery } from '@tanstack/react-query';
+ import { Flame, Trophy, Target, TrendingUp, Crown, Medal, Award, Clock, Zap, Phone, MessageCircle, User, CalendarClock, CheckCircle2 } from 'lucide-react';
+ import { useState } from 'react';
+@@ -210,7 +211,7 @@ export default function MissionsPage() {
+                     </div>
+                     <div className="flex-1 min-w-0">
+                       <div className="text-[13px] font-medium text-ink truncate">{row.name}{row.isMe && <span className="text-[11px] text-brand ml-1.5">(you)</span>}</div>
+-                      <div className="text-[11px] text-ink-muted">{row.role}</div>
++                      <div className="text-[11px] text-ink-muted">{displayRole(row.role)}</div>
+                     </div>
+                     <div className="text-right">
+                       <div className="text-[14px] font-bold text-ink">{row.xp}</div>
+diff --git a/frontend/src/features/reports/pages/ReportsPage.tsx b/frontend/src/features/reports/pages/ReportsPage.tsx
+index 78c9aec..e196018 100644
+--- a/frontend/src/features/reports/pages/ReportsPage.tsx
++++ b/frontend/src/features/reports/pages/ReportsPage.tsx
+@@ -7,7 +7,7 @@ import {
+ } from 'recharts';
+ import { reportsService, FUNNEL_COLORS, SOURCE_COLORS, PRIORITY_COLORS, TASK_COLORS } from '../services/reports.service';
+ import html2canvas from 'html2canvas';
+-import { usersService, type AppUser, ROLE_LABEL } from '@/features/users/services/users.service';
++import { usersService, type AppUser, ROLE_LABEL, displayRole } from '@/features/users/services/users.service';
+ import { useAuth } from '@/app/providers/auth-provider';
+ import { useParams, useNavigate } from 'react-router-dom';
+ import jsPDF from 'jspdf';
+@@ -373,7 +373,7 @@ export default function ReportsPage() {
+                       )}>{i + 1}</span>
+                     </td>
+                     <td className="px-4 py-2.5 font-medium text-ink">{p.name}</td>
+-                    <td className="px-4 py-2.5 text-ink-muted text-[12.5px]">{p.role}</td>
++                    <td className="px-4 py-2.5 text-ink-muted text-[12.5px]">{displayRole(p.role)}</td>
+                     <td className="px-4 py-2.5 text-right font-semibold text-ink">{p.leadCount}</td>
+                     <td className="px-4 py-2.5 text-right text-ink-muted">{p.xp}</td>
+                   </tr>
+diff --git a/frontend/src/features/roles/pages/RolesPage.tsx b/frontend/src/features/roles/pages/RolesPage.tsx
+index 4f5c39b..65cdd57 100644
+--- a/frontend/src/features/roles/pages/RolesPage.tsx
++++ b/frontend/src/features/roles/pages/RolesPage.tsx
+@@ -35,7 +35,7 @@ export default function RolesPage() {
+                   </div>
+                   <div>
+                     <div className="text-[15px] font-semibold text-ink">{ROLE_LABEL[r.name] || r.name}</div>
+-                    <div className="text-[12px] text-ink-muted">Level {r.level} · {r.name}</div>
++                    <div className="text-[12px] text-ink-muted">Level {r.level} · {r.name === 'BDM' ? 'GM' : r.name}</div>
+                   </div>
+                 </div>
+               </div>
+diff --git a/frontend/src/features/roles/services/roles.service.ts b/frontend/src/features/roles/services/roles.service.ts
+index 2816d35..52c172c 100644
+--- a/frontend/src/features/roles/services/roles.service.ts
++++ b/frontend/src/features/roles/services/roles.service.ts
+@@ -28,7 +28,7 @@ export const rolesService = {
+ export const ROLE_LABEL: Record<string, string> = {
+   ADMIN: 'Administrator',
+   CEO: 'Chief Executive Officer',
+-  BDM: 'General Manager',
++  BDM: 'GM (General Manager)',
+   SALES_HEAD: 'Sales Head',
+   BDE: 'Business Development Executive',
+ };
+diff --git a/frontend/src/features/users/pages/TeamPerformancePage.tsx b/frontend/src/features/users/pages/TeamPerformancePage.tsx
+index 1895635..b93d07c 100644
+--- a/frontend/src/features/users/pages/TeamPerformancePage.tsx
++++ b/frontend/src/features/users/pages/TeamPerformancePage.tsx
+@@ -5,10 +5,9 @@ import { usersService, AppUser, ROLE_LABEL, ROLE_COLOR } from '../services/users
+ import { Users, ExternalLink, ShieldAlert, Briefcase } from 'lucide-react';
+ 
+ const TABS_BY_ROLE: Record<string, Array<string>> = {
+-  ADMIN:      ['ALL', 'SALES_HEAD', 'GM', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER', 'GRAPHIC_DESIGNER', 'VIDEO_EDITOR'],
+-  CEO:        ['ALL', 'SALES_HEAD', 'GM', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER', 'GRAPHIC_DESIGNER', 'VIDEO_EDITOR'],
+-  GM:         ['ALL', 'SALES_HEAD', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER'],
+-  BDM:        ['ALL', 'SALES_HEAD', 'BDE'], 
++  ADMIN:      ['ALL', 'SALES_HEAD', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER', 'GRAPHIC_DESIGNER', 'VIDEO_EDITOR'],
++  CEO:        ['ALL', 'SALES_HEAD', 'BDM', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER', 'GRAPHIC_DESIGNER', 'VIDEO_EDITOR'],
++  BDM:        ['ALL', 'SALES_HEAD', 'BDE', 'SOFTWARE_DEVELOPER', 'WEB_DEVELOPER'],
+   SALES_HEAD: ['BDE'],
+   BDE:        [],
+ };
+diff --git a/frontend/src/features/users/pages/UsersPage.tsx b/frontend/src/features/users/pages/UsersPage.tsx
+index a84eb6f..8f05582 100644
+--- a/frontend/src/features/users/pages/UsersPage.tsx
++++ b/frontend/src/features/users/pages/UsersPage.tsx
+@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
+ import { useQuery, useQueryClient } from '@tanstack/react-query';
+ import { Plus, Search, X, UserPlus, Pencil } from 'lucide-react';
+ import { useAuth } from '@/app/providers/auth-provider';
+-import { usersService, AppUser, ROLE_LABEL, ROLE_COLOR } from '../services/users.service';
++import { usersService, AppUser, ROLE_LABEL, ROLE_COLOR, displayRole } from '../services/users.service';
+ import { cn } from '@/shared/utils/cn';
+ import { CanDo } from '@/shared/permissions/CanDo';
+ import { AccessDenied } from '@/shared/permissions/AccessDenied';
+@@ -116,7 +116,7 @@ export default function UsersPage() {
+                           ROLE_COLOR[u.role] || 'bg-gray-100 text-gray-700'
+                         )}
+                       >
+-                        {ROLE_LABEL[typeof u.role === 'object' ? u.role?.name : u.role] || u.role?.name || u.role}
++                        {ROLE_LABEL[typeof u.role === 'object' ? u.role?.name : u.role] || displayRole(u.role)}
+                       </span>
+                     </td>
+                     <td className="px-3 py-3">
+diff --git a/frontend/src/features/users/services/users.service.ts b/frontend/src/features/users/services/users.service.ts
+index 0d9ee11..d3abdef 100644
+--- a/frontend/src/features/users/services/users.service.ts
++++ b/frontend/src/features/users/services/users.service.ts
+@@ -15,11 +15,18 @@ export interface AppUser {
+ export const ROLE_LABEL: Record<string, string> = {
+   ADMIN: 'Admin',
+   CEO: 'CEO',
+-  BDM: 'BDM',
++  BDM: 'GM',
+   SALES_HEAD: 'Sales Head',
+   BDE: 'BDE',
+ };
+ 
++/** Name shown on screen for a role (BDM is shown as GM). Accepts a role string or { name }. */
++export function displayRole(role: any): string {
++  const r = typeof role === 'object' && role ? role.name : role;
++  if (!r) return '';
++  return r === 'BDM' ? 'GM' : String(r);
++}
++
+ export const ROLE_COLOR: Record<string, string> = {
+   ADMIN: 'bg-red-100 text-red-700',
+   CEO: 'bg-purple-100 text-purple-700',
