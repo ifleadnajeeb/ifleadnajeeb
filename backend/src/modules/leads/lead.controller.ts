@@ -1,5 +1,7 @@
 import type { Response, NextFunction } from 'express';
 import { leadService } from './lead.service.js';
+import { completeFollowup } from './lead.followup.js';
+import { getLeadFacts } from './lead.facts.js';
 import type { AuthRequest } from '../../middleware/auth.middleware.js';
 
 export const leadController = {
@@ -28,7 +30,7 @@ export const leadController = {
     try { res.json({ ok: true, data: await leadService.checkDuplicate(req, req.query as any) }); } catch (err) { next(err); }
   },
 
-  // 👇 BULK METHODS 👇
+  // Bulk actions
   async bulkDelete(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const result = await leadService.bulkDelete(req, req.body.leadIds);
@@ -48,11 +50,11 @@ export const leadController = {
     } catch (err) { next(err); }
   },
 
-  // Existing methods
+  // Follow-up and facts (helpers live in lead.followup.ts and lead.facts.ts)
   async followup(req: AuthRequest, res: Response, next: NextFunction) {
-    try { res.json({ ok: true, data: await leadService.followup(req, req.params.id, req.body) }); } catch (err) { next(err); }
+    try { res.json(await completeFollowup(req, req.params.id, req.body)); } catch (err) { next(err); }
   },
   async getFacts(req: AuthRequest, res: Response, next: NextFunction) {
-    try { res.json({ ok: true, data: await leadService.getFacts(req, req.params.id) }); } catch (err) { next(err); }
-  }
+    try { res.json(await getLeadFacts(req, req.params.id)); } catch (err) { next(err); }
+  },
 };
