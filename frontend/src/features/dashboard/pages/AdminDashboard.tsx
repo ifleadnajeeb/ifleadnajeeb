@@ -12,6 +12,11 @@ import {
 import { api } from '@/shared/api/client';
 import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
+const ADDED = '#257de0';
+const WON = '#00b894';
+const LOST = '#9ca3af';
+const GRID = '#eef0f3';
+const AXIS = '#6b7280';
 
 // ─── Types (mirror backend/src/modules/dashboard/admin-dashboard.service.ts) ───
 interface AdminOverview {
