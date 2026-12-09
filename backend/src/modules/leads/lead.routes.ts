@@ -11,11 +11,30 @@ const router = Router();
 // All lead routes require authentication
 router.use(authenticate);
 
-// 👇 THIS MUST BE FIRST! 👇
+// 👇 SPECIFIC ROUTES MUST GO FIRST 👇
 router.get(
   '/check-duplicate',
   requirePermission('leads:create'),
   leadController.checkDuplicate
+);
+
+// 👇 BULK ROUTES MUST GO BEFORE /:id 👇
+router.post(
+  '/bulk/delete',
+  requirePermission('leads:delete'),
+  leadController.bulkDelete
+);
+
+router.post(
+  '/bulk/status',
+  requirePermission('leads:update'),
+  leadController.bulkStatus
+);
+
+router.post(
+  '/bulk/assign',
+  requirePermission('leads:assign'),
+  leadController.bulkAssign
 );
 
 // Standard CRUD routes
@@ -24,6 +43,7 @@ router.post('/', requirePermission('leads:create'), validate(CreateLeadSchema), 
 
 // 👇 Dynamic ID routes come AFTER specific routes 👇
 router.get('/:id', requirePermission('leads:read'), leadController.getById);
+
 router.post(
   '/:id/followup',
   requirePermission('followups:create'),
