@@ -1,12 +1,13 @@
 import { Router } from 'express';
-import { authenticate } from '../../middleware/auth.middleware.js';
-import { validate } from '../../middleware/validation.middleware.js';
-import { SummaryQuerySchema } from './dashboard.schema.js';
 import { dashboardController } from './dashboard.controller.js';
+import { authenticate } from '../../middleware/auth.middleware.js';
 
 const router = Router();
+
+// All dashboard routes require authentication
 router.use(authenticate);
 
-router.get('/summary', validate(SummaryQuerySchema, 'query'), dashboardController.summary);
+// 👇 Add the Admin route 👇
+router.get('/admin', dashboardController.getAdminStats);
 
 export default router;
