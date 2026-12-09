@@ -183,7 +183,7 @@ export default function AdminDashboard() {
         </Panel>
 
         <Panel icon={PieIcon} title="Lead pipeline" subtitle="All leads by status">
-          <PipelineDonut pipeline={data.pipeline} />
+          <PipelineDonut pipeline={data?.pipeline || []} />
         </Panel>
       </div>
 
