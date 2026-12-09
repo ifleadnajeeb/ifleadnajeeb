@@ -40,8 +40,6 @@ const fetchOverview = async (): Promise<AdminOverview> => (await api.get('/dashb
 const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
 const OTHER = '#9ca3af';
 const BRAND = '#e71d33';
-const GRID = '#eef0f3';
-const AXIS = '#6b7280';
 
 // ─── Formatting ───
 const inr = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN');
@@ -206,7 +204,6 @@ export default function AdminDashboard() {
                     cursor={{ fill: 'rgba(231,29,51,0.06)' }}
                     content={({ active, payload }) => {
                       if (!active || !payload?.length) return null;
-                      const s = payload[0].payload as AdminOverview['revenueByService'][number];
                       return (
                         <div className="bg-white border border-gray-200 rounded-lg shadow-lg px-3 py-2 text-[12px]">
                           <div className="font-semibold text-ink mb-1">{s.label}</div>
@@ -355,7 +352,6 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 
 function Leaderboard({ rows }: { rows: AdminOverview['leaderboard'] }) {
   if (!rows.length) return <Empty>No won deals yet.</Empty>;
-  const top = rows.slice(0, 3);
   const best = Math.max(...top.map((r) => r.revenue), 1);
   return (
     <motion.ol variants={container} initial="hidden" animate="show" className="space-y-3">
@@ -408,7 +404,6 @@ function DashboardSkeleton() {
 
 // ─── Charts ───
 function TrendChart({ data }: { data: Overview['trend'] }) {
-  const total = data.reduce((t, d) => t + d.added + d.won, 0);
   if (!total) return <Empty>No leads added or won in this period.</Empty>;
   return (
     <div className="h-[260px] -ml-2">
@@ -435,7 +430,6 @@ function TrendChart({ data }: { data: Overview['trend'] }) {
 }
 
 function Pipeline({ stages }: { stages: Overview['pipeline'] }) {
-  const total = stages.reduce((t, s) => t + s.count, 0);
   if (!total) return <Empty>No leads yet.</Empty>;
   const max = Math.max(...stages.map((s) => s.count), 1);
   const color = (k: string) => (k === 'won' ? WON : k === 'lost' ? LOST : ADDED);
@@ -463,7 +457,6 @@ function Pipeline({ stages }: { stages: Overview['pipeline'] }) {
 
 function Sources({ rows }: { rows: Overview['sources'] }) {
   if (!rows.length) return <Empty>No new leads in this period.</Empty>;
-  const max = Math.max(...rows.map((r) => r.leads), 1);
   return (
     <div className="space-y-3">
       {rows.map((r, i) => (
