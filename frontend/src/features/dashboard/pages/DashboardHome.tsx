@@ -103,7 +103,7 @@ function StandardDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm">
           <h2 className="text-base font-semibold text-ink mb-4">Recent Leads</h2>
-          {!summary?.recentLeads?.length ? (
+          {!summary?.recentLeads??.length ? (
             <p className="text-sm text-ink-muted text-center py-6">No leads yet.</p>
           ) : (
             <div className="space-y-3">
@@ -122,7 +122,7 @@ function StandardDashboard() {
         
         <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm">
           <h2 className="text-base font-semibold text-ink mb-4">Recent Activity</h2>
-          {!summary?.recentActivities?.length ? (
+          {!summary?.recentActivities??.length ? (
             <p className="text-sm text-ink-muted text-center py-6">No activity yet.</p>
           ) : (
             <div className="space-y-3">
@@ -206,7 +206,7 @@ function OPManagerDashboard() {
   const getTaskProgress = (task: any) => {
     if (task.status === 'DONE') return 100;
     const taskReports = (Array.isArray(reports) ? reports : []).filter((r: any) => r.taskId === task.id) || [];
-    if (taskReports.length === 0) return task.acceptance === 'ACCEPTED' ? 10 : 0;
+    if (taskReports?.length === 0) return task.acceptance === 'ACCEPTED' ? 10 : 0;
     // Get the latest report
     const latestReport = taskReports[0]; // Assuming reports are sorted by date desc
     return latestReport.progress || 0;
@@ -225,7 +225,7 @@ function OPManagerDashboard() {
           <div className="flex justify-between items-start">
             <div>
               <p className="text-[12px] font-semibold text-ink-muted uppercase tracking-wider">Awaiting Review</p>
-              <h2 className="text-3xl font-bold text-ink mt-1">{reviewTasks.length}</h2>
+              <h2 className="text-3xl font-bold text-ink mt-1">{reviewTasks?.length}</h2>
             </div>
             <div className="p-2 bg-amber-50 text-amber-600 rounded-lg"><AlertCircle className="w-5 h-5" /></div>
           </div>
@@ -234,7 +234,7 @@ function OPManagerDashboard() {
           <div className="flex justify-between items-start">
             <div>
               <p className="text-[12px] font-semibold text-ink-muted uppercase tracking-wider">Active Works</p>
-              <h2 className="text-3xl font-bold text-ink mt-1">{activeTasks.length}</h2>
+              <h2 className="text-3xl font-bold text-ink mt-1">{activeTasks?.length}</h2>
             </div>
             <div className="p-2 bg-blue-50 text-blue-600 rounded-lg"><Briefcase className="w-5 h-5" /></div>
           </div>
@@ -243,7 +243,7 @@ function OPManagerDashboard() {
           <div className="flex justify-between items-start">
             <div>
               <p className="text-[12px] font-semibold text-ink-muted uppercase tracking-wider">Pending Accept</p>
-              <h2 className="text-3xl font-bold text-ink mt-1">{pendingTasks.length}</h2>
+              <h2 className="text-3xl font-bold text-ink mt-1">{pendingTasks?.length}</h2>
             </div>
             <div className="p-2 bg-purple-50 text-purple-600 rounded-lg"><Clock className="w-5 h-5" /></div>
           </div>
@@ -268,7 +268,7 @@ function OPManagerDashboard() {
             </h2>
           </div>
           <div className="flex-1 overflow-auto max-h-[400px] p-4 space-y-3">
-            {reviewTasks.length === 0 ? (
+            {reviewTasks?.length === 0 ? (
               <div className="text-center py-6 text-ink-muted text-sm">No tasks awaiting review. Great job!</div>
             ) : (
               reviewTasks.map((t: any) => (
@@ -303,7 +303,7 @@ function OPManagerDashboard() {
             <Link to="/works" className="text-[12px] text-brand hover:underline">View Works Board</Link>
           </div>
           <div className="flex-1 overflow-auto max-h-[400px] p-4 space-y-4 bg-gray-50">
-            {Object.keys(tasksByEmployee).length === 0 ? (
+            {Object.keys(tasksByEmployee)?.length === 0 ? (
                <div className="text-center text-ink-muted text-sm py-4">No active works assigned yet.</div>
             ) : (
               Object.values(tasksByEmployee).map((emp) => (
@@ -313,7 +313,7 @@ function OPManagerDashboard() {
                       {emp.name.charAt(0).toUpperCase()}
                     </div>
                     <span className="font-semibold text-ink text-[13.5px]">{emp.name}</span>
-                    <span className="text-[11px] text-ink-muted ml-auto">{emp.tasks.length} Tasks</span>
+                    <span className="text-[11px] text-ink-muted ml-auto">{emp.tasks?.length} Tasks</span>
                   </div>
                   <div className="space-y-3">
                     {emp.tasks.map((t: any) => {

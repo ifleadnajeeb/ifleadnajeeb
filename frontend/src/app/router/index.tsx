@@ -5,7 +5,7 @@ import { DesktopLayout } from '@/app/layouts/desktop-layout';
 
 // ✅ Lazy Loaded Pages
 const Login = lazy(() => import('@/features/auth/pages/Login'));
-const DashboardHome = lazy(() => import('@/features/dashboard/pages/DashboardHome'));
+const RoleDashboard = lazy(() => import('@/features/dashboard/pages/RoleDashboard'));
 const LeadsPage = lazy(() => import('@/features/leads/pages/LeadsPage'));
 const TasksPage = lazy(() => import('@/features/tasks/pages/TasksPage'));
 const AIAssistantPage = lazy(() => import('@/features/ai/pages/AIAssistantPage'));
@@ -70,7 +70,7 @@ export const router = createBrowserRouter([
       {
         element: <DesktopLayout />,
         children: [
-          { path: '/dashboard', element: <SuspenseWrap><DashboardHome /></SuspenseWrap> },
+          { path: '/dashboard', element: <SuspenseWrap><RoleDashboard /></SuspenseWrap> },
           { path: '/leads', element: <SuspenseWrap><LeadsPage /></SuspenseWrap> },
           { path: '/tasks', element: <SuspenseWrap><TasksPage /></SuspenseWrap> },
           { path: '/works', element: <SuspenseWrap><TasksPage /></SuspenseWrap> },

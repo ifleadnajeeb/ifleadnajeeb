@@ -3,7 +3,7 @@ import DashboardHome from './DashboardHome';
 import BDEDashboard from './BDEDashboard';
 import BDMDashboard from './BDMDashboard';
 import CEODashboard from './CEODashboard';
-import AdminDashboard from './AdminDashboard'; // 👈 New Admin Dashboard
+import AdminDashboard from './AdminDashboard';
 
 export default function RoleDashboard() {
   const { user } = useAuth();
