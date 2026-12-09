@@ -1,101 +1,62 @@
-import type { Response, NextFunction } from 'express';
-import { leadService } from './lead.service.js';
-import type { AuthRequest } from '../../middleware/auth.middleware.js';
+import { Router } from 'express';
+import { leadController } from './lead.controller.js';
+import { authenticate } from '../../middleware/auth.middleware.js';
+import { requirePermission } from '../../middleware/permission.middleware.js';
+import { validate } from '../../middleware/validation.middleware.js';
+import { audit } from '../../services/audit.service.js';
+import { CreateLeadSchema, UpdateLeadSchema, ListLeadsSchema, ChangeStatusSchema, AssignLeadSchema } from './lead.schema.js';
 
-export const leadController = {
-  async create(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await leadService.create(req, req.body, req.user!);
-      res.status(201).json({ ok: true, data: result });
-    } catch (err) { next(err); }
-  },
+const router = Router();
 
-  async list(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await leadService.list(req, req.query as any);
-      res.json({ ok: true, data: result.data, meta: result.meta });
-    } catch (err) { next(err); }
-  },
+// All lead routes require authentication
+router.use(authenticate);
 
-  async getById(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await leadService.getById(req, req.params.id);
-      res.json({ ok: true, data: result });
-    } catch (err) { next(err); }
-  },
+// 👇 SPECIFIC ROUTES MUST GO FIRST 👇
+router.get(
+  '/check-duplicate',
+  requirePermission('leads:create'),
+  leadController.checkDuplicate
+);
 
-  async update(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await leadService.update(req, req.params.id, req.body);
-      res.json({ ok: true, data: result });
-    } catch (err) { next(err); }
-  },
+// 👇 BULK ROUTES MUST GO BEFORE /:id 👇
+router.post(
+  '/bulk/delete',
+  requirePermission('leads:delete'),
+  leadController.bulkDelete
+);
 
-  async changeStatus(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await leadService.changeStatus(req, req.params.id, req.body.status, req.body.note);
-      res.json({ ok: true, data: result });
-    } catch (err) { next(err); }
-  },
+router.post(
+  '/bulk/status',
+  requirePermission('leads:update'),
+  leadController.bulkStatus
+);
 
-  async assign(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await leadService.assign(req, req.params.id, req.body.assignedToId);
-      res.json({ ok: true, data: result });
-    } catch (err) { next(err); }
-  },
+router.post(
+  '/bulk/assign',
+  requirePermission('leads:assign'),
+  leadController.bulkAssign
+);
 
-  async remove(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      await leadService.remove(req, req.params.id);
-      res.status(204).send();
-    } catch (err) { next(err); }
-  },
+// Standard CRUD routes
+router.get('/', requirePermission('leads:read'), validate(ListLeadsSchema, 'query'), leadController.list);
+router.post('/', requirePermission('leads:create'), validate(CreateLeadSchema), leadController.create);
 
-  async checkDuplicate(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await leadService.checkDuplicate(req, req.query as any);
-      res.json({ ok: true, data: result });
-    } catch (err) { next(err); }
-  },
+// 👇 Dynamic ID routes come AFTER specific routes 👇
+router.get('/:id', requirePermission('leads:read'), leadController.getById);
 
-  // 👇 THESE WERE MISSING 👇
-  async bulkDelete(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { leadIds } = req.body;
-      const result = await leadService.bulkDelete(req, leadIds);
-      res.json({ ok: true, count: result.count });
-    } catch (err) { next(err); }
-  },
+router.post(
+  '/:id/followup',
+  requirePermission('followups:create'),
+  audit('lead.followup', 'Lead'),
+  leadController.followup
+);
 
-  async bulkStatus(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { leadIds, status } = req.body;
-      const result = await leadService.bulkStatus(req, leadIds, status);
-      res.json({ ok: true, count: result.count });
-    } catch (err) { next(err); }
-  },
+router.get('/:id/facts', requirePermission('leads:read'), leadController.getFacts);
 
-  async bulkAssign(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { leadIds, assignedToId } = req.body;
-      const result = await leadService.bulkAssign(req, leadIds, assignedToId);
-      res.json({ ok: true, count: result.count });
-    } catch (err) { next(err); }
-  },
+router.patch('/:id', requirePermission('leads:update'), validate(UpdateLeadSchema), leadController.update);
+router.patch('/:id/status', requirePermission('leads:update'), validate(ChangeStatusSchema), leadController.changeStatus);
+router.patch('/:id/assign', requirePermission('leads:assign'), validate(AssignLeadSchema), leadController.assign);
+router.delete('/:id', requirePermission('leads:delete'), leadController.remove);
 
-  // If you have followup and getFacts methods, keep them here:
-  async followup(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      // your logic
-      res.json({ ok: true });
-    } catch (err) { next(err); }
-  },
-  
-  async getFacts(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      // your logic
-      res.json({ ok: true });
-    } catch (err) { next(err); }
-  }
-};
+// 👇 THIS IS THE CRITICAL LINE THAT WAS MISSING 👇
+export default router;
