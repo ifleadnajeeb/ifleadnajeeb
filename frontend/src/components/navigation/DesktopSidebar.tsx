@@ -106,7 +106,8 @@ export function DesktopSidebar() {
     if (item.label === 'Attendance' && user?.role === 'BDE') return null;
 
             const allowed = can(item.permission);
-            const displayLabel = (isOpsRole && item.label === 'Tasks') ? 'Works' : item.label;
+            const RENAMED: Record<string, string> = { Customers: 'Accounted', Reports: 'Sale Report' };
+            const displayLabel = (isOpsRole && item.label === 'Tasks') ? 'Works' : (RENAMED[item.label] ?? item.label);
             const DisplayIcon = (isOpsRole && item.label === 'Tasks') ? Briefcase : item.icon;
 
             return (

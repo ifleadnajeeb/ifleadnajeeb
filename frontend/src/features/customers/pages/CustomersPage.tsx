@@ -505,7 +505,7 @@ export default function CustomersPage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3 cp-fade-up">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Customers</h1>
+          <h1 className="text-2xl font-semibold text-ink">Accounted</h1>
           <p className="text-[13.5px] text-ink-muted mt-0.5">Manage clients, workflows, payments and financial reports.</p>
         </div>
 

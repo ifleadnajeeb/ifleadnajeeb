@@ -159,7 +159,7 @@ export default function ReportsPage() {
     <div className="space-y-5" ref={pageRef}>
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Reports</h1>
+          <h1 className="text-2xl font-semibold text-ink">Sale Report</h1>
           <p className="text-[13.5px] text-ink-muted mt-0.5">Live business intelligence from your data</p>
         </div>
         <button
