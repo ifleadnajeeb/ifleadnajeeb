@@ -671,16 +671,3 @@ function ActivityFeed({ items }: { items: Overview['recentActivity'] }) {
 }
 
 // ─── Loading ───
-function DashboardSkeleton() {
-  const B = ({ className }: { className: string }) => <div className={cn('bg-gray-100 rounded-xl animate-pulse', className)} />;
-  return (
-    <div className="space-y-5">
-      <div className="flex justify-between"><B className="h-12 w-72" /><B className="h-9 w-96" /></div>
-      <B className="h-8 w-full" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">{[0, 1, 2, 3].map((i) => <B key={i} className="h-36" />)}</div>
-      <B className="h-16 w-full" />
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4"><B className="h-80 xl:col-span-2" /><B className="h-80" /></div>
-      <B className="h-96 w-full" />
-    </div>
-  );
-}

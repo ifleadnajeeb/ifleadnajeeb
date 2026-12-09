@@ -103,7 +103,7 @@ function StandardDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm">
           <h2 className="text-base font-semibold text-ink mb-4">Recent Leads</h2>
-          {!summary?.recentLeads??.length ? (
+          {!summary?.recentLeads?.length ? (
             <p className="text-sm text-ink-muted text-center py-6">No leads yet.</p>
           ) : (
             <div className="space-y-3">
@@ -122,7 +122,7 @@ function StandardDashboard() {
         
         <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm">
           <h2 className="text-base font-semibold text-ink mb-4">Recent Activity</h2>
-          {!summary?.recentActivities??.length ? (
+          {!summary?.recentActivities?.length ? (
             <p className="text-sm text-ink-muted text-center py-6">No activity yet.</p>
           ) : (
             <div className="space-y-3">
