@@ -116,4 +116,9 @@ export const appointmentsService = {
     });
     return res.data.data;
   },
+
+  // 👇 NEW: Delete Appointment Method 👇
+  remove: async (id: string): Promise<void> => {
+    await api.delete(`/appointments/${id}`);
+  },
 };

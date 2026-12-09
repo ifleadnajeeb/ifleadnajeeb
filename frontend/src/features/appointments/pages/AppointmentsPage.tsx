@@ -1,6 +1,6 @@
-import { useState } from 'react';
+ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Calendar as CalIcon, MapPin, User, X } from 'lucide-react';
+import { Plus, Calendar as CalIcon, MapPin, User, X, Trash2 } from 'lucide-react'; // 👈 Added Trash2
 import { appointmentsService, Appointment } from '../services/appointments.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
@@ -38,6 +38,18 @@ export default function AppointmentsPage() {
       qc.invalidateQueries({ queryKey: ['appointments'] });
     } catch (e: any) {
       alert(e?.response?.data?.message || 'Failed');
+    }
+  };
+
+  // 👇 NEW: Delete Function 👇
+  const onDelete = async (a: Appointment) => {
+    if (!confirm(`PERMANENTLY DELETE "${a.title}"?\n\nThis cannot be undone.`)) return;
+    try {
+      await appointmentsService.remove(a.id);
+      qc.invalidateQueries({ queryKey: ['appointments'] });
+      alert('Appointment deleted successfully.');
+    } catch (e: any) {
+      alert(e?.response?.data?.message || 'Failed to delete');
     }
   };
 
@@ -135,35 +147,48 @@ export default function AppointmentsPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right whitespace-nowrap">
-                      {a.status === 'PENDING' ? (
-                        <div className="inline-flex gap-2">
-                          <button
-                            onClick={() => onApprove(a)}
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-emerald-600 text-white text-[12px] font-medium hover:bg-emerald-700"
-                          >
-                            Approve ✓
-                          </button>
-                          <button
-                            onClick={() => onDecline(a)}
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-red-600 text-white text-[12px] font-medium hover:bg-red-700"
-                          >
-                            Decline ✕
-                          </button>
-                        </div>
-                      ) : (
-                        a.status !== 'CANCELLED' &&
-                        a.status !== 'COMPLETED' &&
-                        a.status !== 'DECLINED' && (
-                          <CanDo permission="appointments:update">
+                      <div className="flex items-center justify-end gap-2">
+                        {a.status === 'PENDING' ? (
+                          <>
                             <button
-                              onClick={() => onCancel(a)}
-                              className="px-2.5 py-1 rounded-md border border-ink-border text-[12px] hover:bg-red-50 hover:text-danger hover:border-red-300"
+                              onClick={() => onApprove(a)}
+                              className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-emerald-600 text-white text-[12px] font-medium hover:bg-emerald-700"
                             >
-                              Cancel
+                              Approve ✓
                             </button>
-                          </CanDo>
-                        )
-                      )}
+                            <button
+                              onClick={() => onDecline(a)}
+                              className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-red-600 text-white text-[12px] font-medium hover:bg-red-700"
+                            >
+                              Decline ✕
+                            </button>
+                          </>
+                        ) : (
+                          a.status !== 'CANCELLED' &&
+                          a.status !== 'COMPLETED' &&
+                          a.status !== 'DECLINED' && (
+                            <CanDo permission="appointments:update">
+                              <button
+                                onClick={() => onCancel(a)}
+                                className="px-2.5 py-1 rounded-md border border-ink-border text-[12px] hover:bg-red-50 hover:text-danger hover:border-red-300"
+                              >
+                                Cancel
+                              </button>
+                            </CanDo>
+                          )
+                        )}
+
+                        {/* 👇 NEW: Delete Button 👇 */}
+                        <CanDo permission="appointments:delete">
+                          <button
+                            onClick={() => onDelete(a)}
+                            className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-colors"
+                            title="Delete Appointment"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </CanDo>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -196,8 +221,9 @@ export default function AppointmentsPage() {
   );
 }
 
-// ─── New Appointment Modal ───
+// ─── New Appointment Modal (Leave as is) ───
 function NewAppointmentModal({ open, onClose, onSuccess }: { open: boolean; onClose: () => void; onSuccess: () => void }) {
+  // ... (keep the existing code for the modal) ...
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState('');
@@ -212,18 +238,11 @@ function NewAppointmentModal({ open, onClose, onSuccess }: { open: boolean; onCl
   const submit = async () => {
     setError('');
     if (title.trim().length < 2) { setError('Title must be at least 2 characters'); return; }
-
     const startAt = new Date(`${date}T${start}:00`).toISOString();
     const endAt   = new Date(`${date}T${end}:00`).toISOString();
-
     setSubmitting(true);
     try {
-      await appointmentsService.create({
-        title: title.trim(),
-        description: description.trim() || undefined,
-        location: location.trim() || undefined,
-        startAt, endAt,
-      });
+      await appointmentsService.create({ title: title.trim(), description: description.trim() || undefined, location: location.trim() || undefined, startAt, endAt });
       setTitle(''); setDescription(''); setLocation('');
       onSuccess();
     } catch (e: any) {
@@ -242,7 +261,6 @@ function NewAppointmentModal({ open, onClose, onSuccess }: { open: boolean; onCl
             <X className="w-4 h-4 mx-auto" />
           </button>
         </div>
-
         <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
           <div>
             <label className="block text-[13px] text-ink-muted mb-1.5">Title *</label>
@@ -278,7 +296,6 @@ function NewAppointmentModal({ open, onClose, onSuccess }: { open: boolean; onCl
           </div>
           {error && <div className="text-[13px] text-danger bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</div>}
         </div>
-
         <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border">
           <button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button>
           <button onClick={submit} disabled={submitting}
