@@ -400,3 +400,287 @@ function DashboardSkeleton() {
     </div>
   );
 }
+
+// ─── Charts ───
+function TrendChart({ data }: { data: Overview['trend'] }) {
+  const total = data.reduce((t, d) => t + d.added + d.won, 0);
+  if (!total) return <Empty>No leads added or won in this period.</Empty>;
+  return (
+    <div className="h-[260px] -ml-2">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <defs>
+            <linearGradient id="gAdded" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={ADDED} stopOpacity={0.18} /><stop offset="100%" stopColor={ADDED} stopOpacity={0} /></linearGradient>
+            <linearGradient id="gWon" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={WON} stopOpacity={0.22} /><stop offset="100%" stopColor={WON} stopOpacity={0} /></linearGradient>
+          </defs>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="label" tick={{ fontSize: 11, fill: AXIS }} tickLine={false} axisLine={false} minTickGap={24} />
+          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: AXIS }} tickLine={false} axisLine={false} width={32} />
+          <Tooltip
+            cursor={{ stroke: '#d1d5db', strokeDasharray: '3 3' }}
+            contentStyle={{ borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12, boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}
+            labelStyle={{ color: '#111827', fontWeight: 600 }}
+          />
+          <Area type="monotone" dataKey="added" name="Added" stroke={ADDED} strokeWidth={2} fill="url(#gAdded)" dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} animationDuration={900} />
+          <Area type="monotone" dataKey="won" name="Won" stroke={WON} strokeWidth={2} fill="url(#gWon)" dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} animationDuration={900} animationBegin={150} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function Pipeline({ stages }: { stages: Overview['pipeline'] }) {
+  const total = stages.reduce((t, s) => t + s.count, 0);
+  if (!total) return <Empty>No leads yet.</Empty>;
+  const max = Math.max(...stages.map((s) => s.count), 1);
+  const color = (k: string) => (k === 'won' ? WON : k === 'lost' ? LOST : ADDED);
+  return (
+    <div className="space-y-3">
+      {stages.map((s, i) => (
+        <div key={s.key}>
+          <div className="flex justify-between text-[12.5px] mb-1">
+            <span className="text-ink">{s.label}</span>
+            <span className="text-ink-muted tabular-nums"><b className="text-ink font-semibold">{s.count}</b> · {Math.round((s.count / total) * 100)}%</span>
+          </div>
+          <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden">
+            <motion.div
+              className="h-full rounded-full" style={{ background: color(s.key), opacity: s.key === 'won' || s.key === 'lost' ? 1 : 0.55 + 0.15 * i }}
+              initial={{ width: 0 }} animate={{ width: `${(s.count / max) * 100}%` }}
+              transition={{ duration: 0.8, delay: 0.08 * i, ease: EASE }}
+            />
+          </div>
+        </div>
+      ))}
+      <p className="text-[12px] text-ink-muted pt-1">{int(total)} leads in total</p>
+    </div>
+  );
+}
+
+function Sources({ rows }: { rows: Overview['sources'] }) {
+  if (!rows.length) return <Empty>No new leads in this period.</Empty>;
+  const max = Math.max(...rows.map((r) => r.leads), 1);
+  return (
+    <div className="space-y-3">
+      {rows.map((r, i) => (
+        <div key={r.label}>
+          <div className="flex justify-between text-[12.5px] mb-1">
+            <span className="text-ink truncate pr-2">{r.label}</span>
+            <span className="text-ink-muted tabular-nums shrink-0"><b className="text-ink font-semibold">{r.leads}</b> leads · {r.won} won</span>
+          </div>
+          <div className="relative h-2.5 bg-gray-100 rounded-full overflow-hidden">
+            <motion.div className="absolute inset-y-0 left-0 rounded-full" style={{ background: ADDED, opacity: 0.35 }}
+              initial={{ width: 0 }} animate={{ width: `${(r.leads / max) * 100}%` }} transition={{ duration: 0.8, delay: 0.06 * i, ease: EASE }} />
+            <motion.div className="absolute inset-y-0 left-0 rounded-full" style={{ background: WON }}
+              initial={{ width: 0 }} animate={{ width: `${(r.won / max) * 100}%` }} transition={{ duration: 0.8, delay: 0.06 * i + 0.2, ease: EASE }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── Team table ───
+type View = 'sales' | 'ops' | 'all';
+type Col = { key: string; label: string; value: (e: Employee) => number; render: (e: Employee, max: number) => ReactNode; bar?: string };
+
+const COLS: Record<View, Col[]> = {
+  sales: [
+    { key: 'leadsNew', label: 'New leads', value: (e) => e.leadsNew, render: (e) => int(e.leadsNew) },
+    { key: 'won', label: 'Won', value: (e) => e.won, render: (e) => <span className="font-semibold text-emerald-700">{e.won}</span> },
+    { key: 'convRate', label: 'Win rate', value: (e) => e.convRate, render: (e) => (e.won + e.lost ? `${e.convRate}%` : '—') },
+    { key: 'revenue', label: 'Revenue', value: (e) => e.revenue, render: (e) => inr(e.revenue), bar: WON },
+    { key: 'followupsDone', label: 'Follow-ups done', value: (e) => e.followupsDone, render: (e) => int(e.followupsDone) },
+    { key: 'followupsOverdue', label: 'Overdue', value: (e) => e.followupsOverdue, render: (e) => <Warn n={e.followupsOverdue} /> },
+  ],
+  ops: [
+    { key: 'tasksDone', label: 'Tasks done', value: (e) => e.tasksDone, render: (e) => int(e.tasksDone), bar: ADDED },
+    { key: 'onTimeRate', label: 'On time', value: (e) => e.onTimeRate, render: (e) => (e.tasksDone ? `${e.onTimeRate}%` : '—') },
+    { key: 'tasksPending', label: 'Pending', value: (e) => e.tasksPending, render: (e) => int(e.tasksPending) },
+    { key: 'tasksOverdue', label: 'Overdue', value: (e) => e.tasksOverdue, render: (e) => <Warn n={e.tasksOverdue} /> },
+    { key: 'hours', label: 'Hours', value: (e) => e.hours, render: (e) => hrs(e.hours) },
+    { key: 'reportToday', label: 'Report today', value: (e) => (e.reportToday ? 1 : 0), render: (e) => (e.reportToday ? <span className="text-emerald-700 font-medium">Sent</span> : <span className="text-ink-muted">—</span>) },
+  ],
+  all: [
+    { key: 'won', label: 'Leads won', value: (e) => e.won, render: (e) => int(e.won) },
+    { key: 'revenue', label: 'Revenue', value: (e) => e.revenue, render: (e) => inr(e.revenue), bar: WON },
+    { key: 'tasksDone', label: 'Tasks done', value: (e) => e.tasksDone, render: (e) => int(e.tasksDone) },
+    { key: 'overdue', label: 'Overdue items', value: (e) => e.tasksOverdue + e.followupsOverdue, render: (e) => <Warn n={e.tasksOverdue + e.followupsOverdue} /> },
+    { key: 'hours', label: 'Hours', value: (e) => e.hours, render: (e) => hrs(e.hours) },
+  ],
+};
+
+function Warn({ n }: { n: number }) {
+  return n > 0 ? <span className="inline-flex min-w-[22px] justify-center rounded-full bg-red-50 text-red-700 font-semibold px-1.5">{n}</span> : <span className="text-ink-muted">0</span>;
+}
+
+function TeamTable({ employees }: { employees: Employee[] }) {
+  const navigate = useNavigate();
+  const hasSales = employees.some((e) => e.isSales);
+  const hasOps = employees.some((e) => !e.isSales);
+  const [view, setView] = useState<View>(hasSales ? 'sales' : 'ops');
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const cols = COLS[view];
+
+  const rows = useMemo(() => {
+    let r = employees.filter((e) => (view === 'sales' ? e.isSales : view === 'ops' ? !e.isSales : true));
+    if (q.trim()) r = r.filter((e) => e.name.toLowerCase().includes(q.trim().toLowerCase()) || pretty(e.role).toLowerCase().includes(q.trim().toLowerCase()));
+    const col = cols.find((c) => c.key === sort?.key) ?? cols.find((c) => c.bar) ?? cols[0];
+    const dir = sort?.dir ?? -1;
+    return [...r].sort((a, b) => (col.value(a) - col.value(b)) * dir || a.name.localeCompare(b.name));
+  }, [employees, view, q, sort, cols]);
+
+  const maxOf = (c: Col) => Math.max(...rows.map(c.value), 1);
+  const tabs: { id: View; label: string; count: number }[] = [
+    ...(hasSales ? [{ id: 'sales' as View, label: 'Sales team', count: employees.filter((e) => e.isSales).length }] : []),
+    ...(hasOps ? [{ id: 'ops' as View, label: 'Operations team', count: employees.filter((e) => !e.isSales).length }] : []),
+    { id: 'all', label: 'Everyone', count: employees.length },
+  ];
+
+  if (!employees.length) return <Empty>No active employees yet.</Empty>;
+
+  return (
+    <div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+        <div className="flex gap-1 border-b border-ink-border">
+          {tabs.map((t) => (
+            <button key={t.id} onClick={() => { setView(t.id); setSort(null); }}
+              className={cn('relative px-3 pb-2 pt-1 text-[13px] font-medium transition-colors', view === t.id ? 'text-ink' : 'text-ink-muted hover:text-ink')}>
+              {t.label} <span className="text-[11.5px] text-ink-muted">({t.count})</span>
+              {view === t.id && <motion.span layoutId="team-tab" className="absolute left-0 right-0 -bottom-px h-0.5 bg-brand rounded-full" />}
+            </button>
+          ))}
+        </div>
+        <label className="relative">
+          <Search className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or role"
+            className="pl-8 pr-3 py-1.5 text-[13px] border border-ink-border rounded-lg w-full sm:w-56 focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand" />
+        </label>
+      </div>
+
+      <div className="overflow-x-auto -mx-4">
+        <table className="w-full text-[13px] min-w-[760px]">
+          <thead>
+            <tr className="text-left text-[11.5px] uppercase tracking-wide text-ink-muted border-b border-ink-border">
+              <th className="font-medium px-4 py-2">Employee</th>
+              {cols.map((c) => {
+                const active = sort?.key === c.key;
+                return (
+                  <th key={c.key} className="font-medium px-3 py-2 text-right">
+                    <button className="inline-flex items-center gap-0.5 hover:text-ink uppercase tracking-wide"
+                      onClick={() => setSort(active ? { key: c.key, dir: sort!.dir === -1 ? 1 : -1 } : { key: c.key, dir: -1 })}>
+                      {c.label}
+                      {active ? (sort!.dir === -1 ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />) : <span className="w-3" />}
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            <AnimatePresence initial={false} mode="popLayout">
+              {rows.map((e, i) => (
+                <motion.tr
+                  key={e.id} layout
+                  initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { delay: Math.min(i, 12) * 0.025 } }} exit={{ opacity: 0 }}
+                  onClick={() => navigate(`/reports/user/${e.id}`)}
+                  className="border-b border-ink-border/70 last:border-0 hover:bg-ink-bg cursor-pointer"
+                >
+                  <td className="px-4 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="relative shrink-0">
+                        {e.avatarUrl
+                          ? <img src={e.avatarUrl} alt="" className="w-8 h-8 rounded-full object-cover" />
+                          : <div className="w-8 h-8 rounded-full bg-brand-light text-brand text-[11px] font-semibold flex items-center justify-center">{initials(e.name)}</div>}
+                        <span className={cn('absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white', e.online ? 'bg-green-500' : e.checkIn ? 'bg-amber-400' : 'bg-gray-300')}
+                          title={e.online ? 'Online now' : e.checkIn ? 'Checked in today, now away' : 'Not checked in today'} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-medium text-ink truncate">{e.name}</div>
+                        <div className="text-[11.5px] text-ink-muted truncate">
+                          {pretty(e.role)}{e.checkIn ? ` · in at ${clock(e.checkIn)}` : ' · not checked in'}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  {cols.map((c) => (
+                    <td key={c.key} className="px-3 py-2.5 text-right tabular-nums text-ink">
+                      {c.bar ? (
+                        <div className="flex items-center justify-end gap-2">
+                          <div className="w-16 h-1.5 bg-gray-100 rounded-full overflow-hidden hidden md:block">
+                            <motion.div className="h-full rounded-full" style={{ background: c.bar }} initial={{ width: 0 }} animate={{ width: `${(c.value(e) / maxOf(c)) * 100}%` }} transition={{ duration: 0.7, ease: EASE }} />
+                          </div>
+                          <span className="min-w-[56px]">{c.render(e, maxOf(c))}</span>
+                        </div>
+                      ) : c.render(e, maxOf(c))}
+                    </td>
+                  ))}
+                </motion.tr>
+              ))}
+            </AnimatePresence>
+          </tbody>
+        </table>
+        {!rows.length && <Empty>No one matches "{q}".</Empty>}
+      </div>
+      <div className="flex items-center gap-4 text-[11.5px] text-ink-muted mt-3">
+        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-green-500" />Online</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-400" />Checked in, away</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gray-300" />Not in today</span>
+      </div>
+    </div>
+  );
+}
+
+// ─── Lists ───
+function Agenda({ items }: { items: Overview['agenda'] }) {
+  if (!items.length) return <Empty>Nothing scheduled for today.</Empty>;
+  return (
+    <ul className="space-y-1 max-h-[300px] overflow-y-auto pr-1 -mr-1">
+      {items.map((a, i) => (
+        <motion.li key={a.id} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.04 * i }}
+          className="flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-ink-bg">
+          <div className={cn('text-[12px] font-semibold tabular-nums w-[62px] shrink-0 pt-0.5', a.overdue ? 'text-red-600' : 'text-ink')}>{clock(a.time)}</div>
+          <span className={cn('w-6 h-6 rounded-md flex items-center justify-center shrink-0', a.kind === 'followup' ? 'bg-blue-50 text-blue-700' : 'bg-violet-50 text-violet-700')}>
+            {a.kind === 'followup' ? <PhoneCall className="w-3.5 h-3.5" /> : <CalendarClock className="w-3.5 h-3.5" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] text-ink truncate">{a.title}</div>
+            <div className="text-[11.5px] text-ink-muted truncate">
+              {a.kind === 'followup' ? 'Follow-up' : pretty(a.status)}{a.who ? ` · ${a.who}` : ''}{a.overdue ? ' · missed time' : ''}
+            </div>
+          </div>
+        </motion.li>
+      ))}
+    </ul>
+  );
+}
+
+function ActivityFeed({ items }: { items: Overview['recentActivity'] }) {
+  if (!items.length) return <Empty>No activity yet.</Empty>;
+  return (
+    <ul className="relative space-y-3 max-h-[300px] overflow-y-auto pr-1 -mr-1 before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-ink-border">
+      {items.map((a, i) => (
+        <motion.li key={a.id} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.04 * i }} className="relative pl-5">
+          <span className="absolute left-0 top-1.5 w-[11px] h-[11px] rounded-full bg-white border-2 border-brand" />
+          <div className="text-[13px] text-ink leading-snug">{a.title}</div>
+          <div className="text-[11.5px] text-ink-muted">{a.actorName ?? 'System'} · {timeAgo(a.createdAt)}</div>
+        </motion.li>
+      ))}
+    </ul>
+  );
+}
+
+// ─── Loading ───
+function DashboardSkeleton() {
+  const B = ({ className }: { className: string }) => <div className={cn('bg-gray-100 rounded-xl animate-pulse', className)} />;
+  return (
+    <div className="space-y-5">
+      <div className="flex justify-between"><B className="h-12 w-72" /><B className="h-9 w-96" /></div>
+      <B className="h-8 w-full" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">{[0, 1, 2, 3].map((i) => <B key={i} className="h-36" />)}</div>
+      <B className="h-16 w-full" />
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4"><B className="h-80 xl:col-span-2" /><B className="h-80" /></div>
+      <B className="h-96 w-full" />
+    </div>
+  );
+}
