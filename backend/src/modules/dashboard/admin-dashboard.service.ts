@@ -1,12 +1,9 @@
 import { prisma } from '../../config/database.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 
-// ─── Time helpers (India time, no daylight saving) ───
 const IST = 5.5 * 3600_000;
 const DAY = 86_400_000;
-/** Start of the IST day that contains `d`, as a UTC Date. */
 const istDayStart = (d: Date) => new Date(Math.floor((d.getTime() + IST) / DAY) * DAY - IST);
-/** 'YYYY-MM-DD' of `d` in IST. */
 const istKey = (d: Date) => new Date(d.getTime() + IST).toISOString().slice(0, 10);
 const istMonthStart = (d: Date, offset = 0) => {
   const x = new Date(d.getTime() + IST);
@@ -30,7 +27,6 @@ function resolveRange(r: string | undefined, now: Date) {
   return { range, start, end, prevStart: new Date(start.getTime() - len), prevEnd: start };
 }
 
-// ─── Lead status groups ───
 const WON = ['WON', 'COMPLETED'];
 const LOST = ['LOST'];
 const CLOSED = [...WON, ...LOST];
@@ -67,7 +63,6 @@ export const adminDashboardService = {
     const today = istDayStart(now);
     const tomorrow = new Date(today.getTime() + DAY);
     const staleCutoff = new Date(now.getTime() - 3 * DAY);
-    // The trend chart shows at least 14 days so "today" still has a shape.
     const trendStart = new Date(Math.min(start.getTime(), today.getTime() - 13 * DAY));
 
     const [
@@ -77,66 +72,26 @@ export const adminDashboardService = {
       reports, attendance, apptsToday, apptsPending,
       hotStale, unassigned, recent,
     ] = await Promise.all([
-      prisma.user.findMany({
-        where: { ...org, status: 'ACTIVE' as any },
-        select: { id: true, name: true, avatarUrl: true, role: { select: { name: true } } },
-      }),
-      // Leads created since the earliest date we need (trend or previous period)
-      prisma.lead.findMany({
-        where: { ...org, createdAt: { gte: new Date(Math.min(trendStart.getTime(), prevStart.getTime())) } },
-        select: { createdAt: true, source: true, assignedToId: true, status: true },
-      }),
-      // Leads closed (won/lost) — no "won at" date exists, so the last update is used.
-      prisma.lead.findMany({
-        where: { ...org, status: { in: CLOSED as any }, updatedAt: { gte: new Date(Math.min(trendStart.getTime(), prevStart.getTime())) } },
-        select: { status: true, value: true, assignedToId: true, updatedAt: true, source: true },
-      }),
+      prisma.user.findMany({ where: { ...org, status: 'ACTIVE' as any }, select: { id: true, name: true, avatarUrl: true, role: { select: { name: true } } } }),
+      prisma.lead.findMany({ where: { ...org, createdAt: { gte: new Date(Math.min(trendStart.getTime(), prevStart.getTime())) } }, select: { createdAt: true, source: true, assignedToId: true, status: true } }),
+      prisma.lead.findMany({ where: { ...org, status: { in: CLOSED as any }, updatedAt: { gte: new Date(Math.min(trendStart.getTime(), prevStart.getTime())) } }, select: { status: true, value: true, assignedToId: true, updatedAt: true, source: true } }),
       prisma.lead.groupBy({ by: ['status'], where: org, _count: { _all: true } }),
       prisma.lead.aggregate({ where: { ...org, status: { notIn: CLOSED as any } }, _sum: { value: true } }),
-      prisma.followup.groupBy({
-        by: ['assignedToId'], where: { ...org, status: 'COMPLETED' as any, completedAt: { gte: start, lt: end } }, _count: { _all: true },
-      }),
-      prisma.followup.groupBy({
-        by: ['assignedToId'], where: { ...org, status: 'PENDING' as any, dueAt: { lt: now } }, _count: { _all: true },
-      }),
-      prisma.followup.findMany({
-        where: { ...org, status: 'PENDING' as any, dueAt: { gte: today, lt: tomorrow } },
-        orderBy: { dueAt: 'asc' }, take: 20,
-        select: { id: true, title: true, dueAt: true, lead: { select: { id: true, name: true } }, assignedTo: { select: { name: true } } },
-      }),
-      prisma.task.findMany({
-        where: { ...org, status: 'DONE' as any, completedAt: { gte: start, lt: end } },
-        select: { assignedToId: true, completedAt: true, dueAt: true },
-      }),
-      prisma.task.findMany({
-        where: { ...org, status: { in: ['TODO', 'IN_PROGRESS'] as any } },
-        select: { assignedToId: true, dueAt: true },
-      }),
+      prisma.followup.groupBy({ by: ['assignedToId'], where: { ...org, status: 'COMPLETED' as any, completedAt: { gte: start, lt: end } }, _count: { _all: true } }),
+      prisma.followup.groupBy({ by: ['assignedToId'], where: { ...org, status: 'PENDING' as any, dueAt: { lt: now } }, _count: { _all: true } }),
+      prisma.followup.findMany({ where: { ...org, status: 'PENDING' as any, dueAt: { gte: today, lt: tomorrow } }, orderBy: { dueAt: 'asc' }, take: 20, select: { id: true, title: true, dueAt: true, lead: { select: { id: true, name: true } }, assignedTo: { select: { name: true } } } }),
+      prisma.task.findMany({ where: { ...org, status: 'DONE' as any, completedAt: { gte: start, lt: end } }, select: { assignedToId: true, completedAt: true, dueAt: true } }),
+      prisma.task.findMany({ where: { ...org, status: { in: ['TODO', 'IN_PROGRESS'] as any } }, select: { assignedToId: true, dueAt: true } }),
       prisma.task.count({ where: { ...org, reviewStatus: 'PENDING_REVIEW' as any } }),
-      prisma.dailyReport.findMany({
-        where: { ...org, date: { gte: new Date(Math.min(start.getTime(), today.getTime())), lt: end > tomorrow ? end : tomorrow } },
-        select: { employeeId: true, date: true, timeSpent: true },
-      }),
-      prisma.attendance.findMany({
-        where: { ...org, checkIn: { gte: today } },
-        orderBy: { checkIn: 'asc' },
-        select: { userId: true, checkIn: true, checkOut: true, status: true },
-      }),
-      prisma.appointment.findMany({
-        where: { ...org, startAt: { gte: today, lt: tomorrow }, status: { notIn: ['CANCELLED', 'DECLINED'] as any } },
-        orderBy: { startAt: 'asc' }, take: 20,
-        select: { id: true, title: true, startAt: true, status: true, lead: { select: { name: true } }, assignedTo: { select: { name: true } } },
-      }),
+      prisma.dailyReport.findMany({ where: { ...org, date: { gte: new Date(Math.min(start.getTime(), today.getTime())), lt: end > tomorrow ? end : tomorrow } }, select: { employeeId: true, date: true, timeSpent: true } }),
+      prisma.attendance.findMany({ where: { ...org, checkIn: { gte: today } }, orderBy: { checkIn: 'asc' }, select: { userId: true, checkIn: true, checkOut: true, status: true } }),
+      prisma.appointment.findMany({ where: { ...org, startAt: { gte: today, lt: tomorrow }, status: { notIn: ['CANCELLED', 'DECLINED'] as any } }, orderBy: { startAt: 'asc' }, take: 20, select: { id: true, title: true, startAt: true, status: true, lead: { select: { name: true } }, assignedTo: { select: { name: true } } } }),
       prisma.appointment.count({ where: { ...org, status: 'PENDING' as any } }),
       prisma.lead.count({ where: { ...org, priority: 'HOT' as any, status: { notIn: CLOSED as any }, updatedAt: { lt: staleCutoff } } }),
       prisma.lead.count({ where: { ...org, assignedToId: null, status: { notIn: CLOSED as any } } }),
-      prisma.activity.findMany({
-        where: org, orderBy: { createdAt: 'desc' }, take: 10,
-        select: { id: true, type: true, title: true, createdAt: true, userId: true },
-      }),
+      prisma.activity.findMany({ where: org, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, type: true, title: true, createdAt: true, userId: true } }),
     ]);
 
-    // ─── KPIs, current vs previous period ───
     const created = (s: Date, e: Date) => leadsInWindow.filter((l) => inRange(l.createdAt, s, e));
     const closed = (s: Date, e: Date) => closedInWindow.filter((l) => inRange(l.updatedAt, s, e));
     const wonIn = (s: Date, e: Date) => closed(s, e).filter((l) => WON.includes(l.status));
@@ -165,7 +120,6 @@ export const adminDashboardService = {
       teamSize: users.length,
     };
 
-    // ─── Trend: leads added vs won per day ───
     const trend: { key: string; label: string; added: number; won: number }[] = [];
     for (let d = istDayStart(trendStart); d < end; d = new Date(d.getTime() + DAY)) {
       trend.push({ key: istKey(d), label: new Date(d.getTime() + IST).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), added: 0, won: 0 });
@@ -174,11 +128,9 @@ export const adminDashboardService = {
     for (const l of leadsInWindow) { const i = tIdx.get(istKey(l.createdAt)); if (i !== undefined) trend[i].added++; }
     for (const l of closedInWindow) if (WON.includes(l.status)) { const i = tIdx.get(istKey(l.updatedAt)); if (i !== undefined) trend[i].won++; }
 
-    // ─── Pipeline stages (all current leads) ───
     const statusCount = new Map((pipelineRaw as any[]).map((r) => [String(r.status), Number(r._count._all)]));
     const pipeline = STAGES.map((s) => ({ key: s.key, label: s.label, count: s.statuses.reduce((t, st) => t + (statusCount.get(st) ?? 0), 0) }));
 
-    // ─── Lead sources in the period ───
     const srcMap = new Map<string, { label: string; leads: number; won: number }>();
     const src = (s: string | null) => {
       const label = (s ?? '').trim() || 'Not set';
@@ -190,7 +142,6 @@ export const adminDashboardService = {
     for (const l of curWon) src(l.source).won++;
     const sources = [...srcMap.values()].sort((a, b) => b.leads - a.leads || b.won - a.won).slice(0, 6);
 
-    // ─── Employee performance ───
     const emp = new Map<string, Emp>();
     for (const u of users as any[]) {
       emp.set(u.id, {
@@ -239,10 +190,8 @@ export const adminDashboardService = {
       }))
       .sort((a, b) => b.revenue - a.revenue || b.won - a.won || b.tasksDone - a.tasksDone || a.name.localeCompare(b.name));
 
-    // Who should have sent a daily report today but hasn't (non-sales staff who checked in)
     const missingReports = employees.filter((e) => !e.isSales && e.checkIn && !e.reportToday).length;
 
-    // ─── Needs attention ───
     const alerts = [
       { key: 'hotStale', label: 'Hot leads untouched for 3+ days', count: hotStale, href: '/leads', tone: 'critical' },
       { key: 'followupsOverdue', label: 'Overdue follow-ups', count: kpis.followupsOverdue, href: '/followups', tone: 'critical' },
@@ -253,7 +202,6 @@ export const adminDashboardService = {
       { key: 'reports', label: "Today's daily reports missing", count: missingReports, href: '/daily-reports', tone: 'warning' },
     ].filter((a) => a.count > 0);
 
-    // ─── Today ───
     const agenda = [
       ...followupsToday.map((f: any) => ({
         id: 'f' + f.id, kind: 'followup', time: f.dueAt, title: f.lead?.name ? `${f.title} · ${f.lead.name}` : f.title,
