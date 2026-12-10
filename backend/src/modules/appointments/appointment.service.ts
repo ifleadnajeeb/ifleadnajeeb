@@ -81,7 +81,6 @@ export const appointmentService = {
     const scoped = await scopeForUser(req);
 
     const where: any = { organizationId: actor.organizationId };
-    // scope: appointments assigned to, requested by, or booked for anyone in my subtree
     where.OR = [
       { assignedToId: { in: scoped } },
       { requestedById: { in: scoped } },
@@ -242,7 +241,6 @@ export const appointmentService = {
     const canBook = await canActOnUser(req, targetUserId);
     if (!canBook) throw new ForbiddenError('Cannot book for this user');
 
-    // Duplicate check
     const overlap = await prisma.appointment.findFirst({
       where: {
         assignedToId: targetUserId,
@@ -255,7 +253,6 @@ export const appointmentService = {
     });
     if (overlap) throw new ConflictError('Time slot already booked');
 
-    // Blocked slot check
     const blocked = await prisma.timeBlock.findFirst({
       where: {
         userId: targetUserId,
@@ -267,7 +264,6 @@ export const appointmentService = {
     });
     if (blocked) throw new ConflictError('Slot is blocked');
 
-    // Self-booked → SCHEDULED. Cross-user → PENDING unless I'm their manager/CEO/ADMIN.
     const isSelf = targetUserId === actor.id;
     let status: 'SCHEDULED' | 'PENDING' = 'SCHEDULED';
     let approverId: string | null = null;
@@ -279,7 +275,6 @@ export const appointmentService = {
       });
       if (!target) throw new NotFoundError('Target user not found');
 
-      // The person whose calendar is being booked approves it
       status = 'PENDING';
       approverId = targetUserId;
     }
@@ -328,7 +323,6 @@ export const appointmentService = {
       },
     });
 
-    // Notify the person who requested it
     if (updated.requestedById && updated.requestedById !== actor.id) {
       try {
         await prisma.notification.create({
@@ -478,5 +472,20 @@ export const appointmentService = {
       },
       orderBy: { startAt: 'asc' },
     });
+  },
+
+  // 👇 NEW: Delete Appointment Method 👇
+  async remove(req: AuthRequest, id: string) {
+    // Check if the appointment exists and belongs to the user's organization
+    const existing = await prisma.appointment.findFirst({
+      where: { id, organizationId: req.user!.organizationId }
+    });
+    
+    if (!existing) {
+      throw new NotFoundError('Appointment not found');
+    }
+
+    await prisma.appointment.delete({ where: { id } });
+    return { ok: true };
   },
 };
