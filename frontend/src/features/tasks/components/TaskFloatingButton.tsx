@@ -1,11 +1,14 @@
-import { useState, useEffect } from 'react';
-import { Plus, CheckSquare } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Plus, CheckSquare, BellRing, Clock } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { tasksService, TaskPriority, TaskStatus } from '../services/tasks.service';
-import { unlockAudio, playAlertSound } from '../lib/taskAudio';
+import { unlockAudio, startAlarm, stopAlarm } from '../lib/taskAudio';
 
 const PRIORITIES: TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 const STATUSES: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'DONE', 'CANCELLED'];
+
+const REMINDER_GRACE_MS = 5 * 60 * 1000; // ignore reminders older than 5 min
+const REMINDER_POLL_MS = 15_000;
 
 export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}) {
   const qc = useQueryClient();
@@ -19,60 +22,134 @@ export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // ─── 1. THE REMINDER WATCHER ───
+  // 🔔 Active reminder shown in the blocking modal
+  const [activeReminder, setActiveReminder] = useState<any | null>(null);
+  const activeReminderRef = useRef<any | null>(null);
+
+  // Tasks we've already rung for (so we don't re-ring the same one)
+  const rungTaskIds = useRef<Set<string>>(new Set());
+
+  // Keep ref in sync so the interval closure sees the current value
   useEffect(() => {
-    // Request notification permission if not granted
+    activeReminderRef.current = activeReminder;
+  }, [activeReminder]);
+
+  // ─── REMINDER WATCHER ───
+  useEffect(() => {
     if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission();
+      Notification.requestPermission().catch(() => {});
     }
 
     const checkReminders = async () => {
+      // Don't look for a new reminder if one is already ringing
+      if (activeReminderRef.current) return;
+
       try {
-        // Fetch tasks to see if any are due
-        const res: any = await tasksService.list({ view: 'mine', pageSize: 100 });
-        const tasks = res.data || res || [];
-        const now = new Date();
+        const res: any = await tasksService.list({ pageSize: 100 });
+        const tasks: any[] = res?.data ?? [];
+        const now = Date.now();
+        const graceStart = now - REMINDER_GRACE_MS;
 
-        // Find tasks where reminderAt is in the past, but reminderFiredAt is empty, and task isn't done
-        const dueTasks = tasks.filter((t: any) => 
-          t.reminderAt && 
-          new Date(t.reminderAt) <= now && 
-          !t.reminderFiredAt && 
-          t.status !== 'DONE' && 
-          t.status !== 'CANCELLED'
-        );
+        const dueTasks = tasks.filter((t) => {
+          if (!t.reminderAt) return false;
+          const at = new Date(t.reminderAt).getTime();
+          if (at > now) return false;
+          if (at < graceStart) return false;
+          if (t.reminderFiredAt) return false;
+          if (t.status === 'DONE' || t.status === 'CANCELLED') return false;
+          if (rungTaskIds.current.has(t.id)) return false;
+          return true;
+        });
 
-        if (dueTasks.length > 0) {
-          // 1. Play the sound
-          playAlertSound();
+        if (dueTasks.length === 0) return;
 
-          // 2. Show Browser Notification
-          if ('Notification' in window && Notification.permission === 'granted') {
+        const task = dueTasks[0];
+        rungTaskIds.current.add(task.id);
+        setActiveReminder(task);
+        activeReminderRef.current = task;
+
+        // Start the repeating alarm (rings until user acts)
+        startAlarm();
+
+        // Browser notification too
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try {
             new Notification('⏰ Task Reminder', {
-              body: dueTasks[0].title,
-              icon: '/logo192.png', // Optional: add your logo path if you have one in public/
+              body: task.title,
+              icon: '/logo192.png',
+              tag: task.id,
             });
-          }
-
-          // 3. Mark as fired in the backend so it doesn't ring again
-          for (const task of dueTasks) {
-            await tasksService.markReminderFired(task.id);
-          }
-          
-          // 4. Refresh the task list
-          qc.invalidateQueries({ queryKey: ['tasks'] });
+          } catch { /* ignore */ }
         }
       } catch (err) {
-        // Silently fail if network is down, don't spam the console
+        console.warn('[taskReminder] check failed:', err);
       }
     };
 
-    // Check immediately on load, then every 10 seconds
-    checkReminders();
-    const interval = setInterval(checkReminders, 10000);
-    return () => clearInterval(interval);
+    // Delay first check by 5s (don't ring on page load)
+    const firstRun = setTimeout(checkReminders, 5_000);
+    const interval = setInterval(checkReminders, REMINDER_POLL_MS);
+
+    return () => {
+      clearTimeout(firstRun);
+      clearInterval(interval);
+    };
   }, [qc]);
 
+  // ─── REMINDER ACTIONS ───
+
+  const handleReminderDone = async () => {
+    if (!activeReminder) return;
+    stopAlarm();
+    try {
+      await tasksService.update(activeReminder.id, {
+        status: 'DONE',
+        completedAt: new Date().toISOString(),
+        reminderFiredAt: new Date().toISOString(),
+      });
+    } catch (e) {
+      console.warn('[taskReminder] mark done failed:', e);
+      // fallback: at least mark reminder fired
+      try { await tasksService.markReminderFired(activeReminder.id); } catch {}
+    }
+    setActiveReminder(null);
+    activeReminderRef.current = null;
+    qc.invalidateQueries({ queryKey: ['tasks'] });
+  };
+
+  const handleReminderDismiss = async () => {
+    if (!activeReminder) return;
+    stopAlarm();
+    try {
+      await tasksService.markReminderFired(activeReminder.id);
+    } catch (e) {
+      console.warn('[taskReminder] mark fired failed:', e);
+    }
+    setActiveReminder(null);
+    activeReminderRef.current = null;
+    qc.invalidateQueries({ queryKey: ['tasks'] });
+  };
+
+  const handleReminderSnooze = async (minutes: number) => {
+    if (!activeReminder) return;
+    stopAlarm();
+    const newTime = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+    try {
+      await tasksService.update(activeReminder.id, {
+        reminderAt: newTime,
+        reminderFiredAt: null,
+      });
+    } catch (e) {
+      console.warn('[taskReminder] snooze failed:', e);
+    }
+    // Allow it to ring again
+    rungTaskIds.current.delete(activeReminder.id);
+    setActiveReminder(null);
+    activeReminderRef.current = null;
+    qc.invalidateQueries({ queryKey: ['tasks'] });
+  };
+
+  // ─── QUICK TASK FORM ───
   const close = () => {
     setTitle(''); setDescription(''); setPriority('MEDIUM'); setStatus('TODO');
     setReminderDate(''); setReminderTime(''); setError(''); setOpen(false);
@@ -80,23 +157,20 @@ export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}
 
   const setQuick = (minutes: number) => {
     const d = new Date(Date.now() + minutes * 60 * 1000);
-    // Format locally to avoid UTC timezone shift
     const pad = (n: number) => String(n).padStart(2, '0');
     setReminderDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
     setReminderTime(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
-    unlockAudio(); // Unlock audio on button click
+    unlockAudio();
   };
 
   const submit = async () => {
     setError('');
     if (title.trim().length < 2) { setError('Title too short'); return; }
-    
+
     let reminderAt = undefined;
     if (reminderDate) {
-      // Send as proper ISO string to backend
       reminderAt = new Date(`${reminderDate}T${reminderTime || '09:00'}:00`).toISOString();
     }
-    
     if (reminderAt && new Date(reminderAt) < new Date(Date.now() - 60000)) {
       setError('Reminder must be in the future'); return;
     }
@@ -107,17 +181,16 @@ export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}
         isPrivate: true,
         title: title.trim(),
         description: description.trim() || undefined,
-        priority, 
-        status, 
+        priority,
+        status,
         reminderAt,
       } as any);
-      
       qc.invalidateQueries({ queryKey: ['tasks'] });
       close();
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Failed');
-    } finally { 
-      setSubmitting(false); 
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -205,6 +278,70 @@ export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}
               <button onClick={submit} disabled={submitting}
                 className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover disabled:opacity-50">
                 {submitting ? 'Creating…' : 'Create'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🔔 BLOCKING REMINDER MODAL — user MUST act to stop the sound */}
+      {activeReminder && (
+        <div className="fixed inset-0 bg-black/70 z-[100] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-[460px] w-full animate-pulse-once">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-ink-border bg-red-50 rounded-t-2xl">
+              <div className="w-10 h-10 rounded-full bg-red-500 text-white flex items-center justify-center animate-pulse">
+                <BellRing className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-[16px] font-bold text-ink">⏰ Task Reminder</h2>
+                <p className="text-[12px] text-ink-muted">Ringing until you respond</p>
+              </div>
+            </div>
+
+            <div className="px-5 py-5 space-y-3">
+              <div>
+                <p className="text-[15px] font-semibold text-ink">{activeReminder.title}</p>
+                {activeReminder.description && (
+                  <p className="text-[13px] text-ink-muted mt-1">{activeReminder.description}</p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3 text-[12px] text-ink-muted">
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  {new Date(activeReminder.reminderAt).toLocaleString('en-IN')}
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                  activeReminder.priority === 'URGENT' ? 'bg-red-100 text-red-700' :
+                  activeReminder.priority === 'HIGH'   ? 'bg-orange-100 text-orange-700' :
+                  activeReminder.priority === 'MEDIUM' ? 'bg-amber-100 text-amber-700' :
+                                                          'bg-gray-100 text-gray-700'
+                }`}>
+                  {activeReminder.priority}
+                </span>
+              </div>
+            </div>
+
+            <div className="px-5 py-4 border-t border-ink-border space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => handleReminderSnooze(5)}
+                  className="h-10 rounded-md border border-ink-border text-[13px] font-medium hover:bg-brand-light"
+                >
+                  😴 Snooze 5 min
+                </button>
+                <button
+                  onClick={handleReminderDismiss}
+                  className="h-10 rounded-md border border-ink-border text-[13px] font-medium hover:bg-brand-light"
+                >
+                  🔕 Dismiss
+                </button>
+              </div>
+              <button
+                onClick={handleReminderDone}
+                className="w-full h-11 rounded-md bg-emerald-600 text-white text-[14px] font-bold hover:bg-emerald-700"
+              >
+                ✅ Done — stop & mark complete
               </button>
             </div>
           </div>
