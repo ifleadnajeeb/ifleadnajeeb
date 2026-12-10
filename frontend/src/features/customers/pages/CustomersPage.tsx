@@ -933,6 +933,19 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
     return out;
   }, [allCustomers]);
 
+  const reportStats = useMemo(() => {
+    if (reportType === 'ALL') return stats;
+    const filteredRows = stats.rows.filter((r: any) => r._type === reportType);
+    return {
+      ...stats,
+      totalValue: filteredRows.reduce((a, r) => a + r._s.totalValue, 0),
+      totalPaid: filteredRows.reduce((a, r) => a + r._s.totalPaid, 0),
+      totalPending: filteredRows.reduce((a, r) => a + r._s.pending, 0),
+      clients: filteredRows.length,
+      fullyPaid: filteredRows.filter((r) => r._s.payStatus === 'PAID').length,
+    };
+  }, [stats, reportType]);
+
   // Every payment of every client, with its date (older payments without a date use the client's created date)
   const allPayments = useMemo(() => {
     const out: { step: string; amount: number; date: string; dated: boolean; customerId: string; name: string; type: BusinessType }[] = [];
@@ -981,15 +994,24 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
       expenses: periodExpenseList.filter((e) => e.businessType === t).reduce((a, e) => a + e.amount, 0),
     }];
   })) as Record<BusinessType, { count: number; value: number; paid: number; pending: number; expenses: number }>;
-  const periodValue = BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].value, 0);
-  const periodClients = BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].count, 0);
-  const periodPaid = BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].paid, 0);
-  const periodExpenses = BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].expenses, 0);
+
+  const periodValue = reportType === 'ALL'
+    ? BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].value, 0)
+    : periodByType[reportType].value;
+  const periodClients = reportType === 'ALL'
+    ? BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].count, 0)
+    : periodByType[reportType].count;
+  
   const periodPayments = allPayments.filter((p) => inMonth(p.date) && (reportType === 'ALL' || p.type === reportType));
+  const periodPaid = periodPayments.reduce((a, p) => a + p.amount, 0);
+
+  const periodExpenseListFiltered = periodExpenseList.filter((e) => reportType === 'ALL' || e.businessType === reportType);
+  const periodExpenses = periodExpenseListFiltered.reduce((a, e) => a + e.amount, 0);
+
   const monthClientIds = new Set(allPayments.filter((p) => inMonth(p.date)).map((p) => p.customerId));
   const maxMonthCollected = Math.max(1, ...monthly.map((m) => m.totalCollected));
 
-  const collectionRate = stats.totalValue > 0 ? (stats.totalPaid / stats.totalValue) * 100 : 0;
+  const collectionRate = reportStats.totalValue > 0 ? (reportStats.totalPaid / reportStats.totalValue) * 100 : 0;
   const netProfit = periodPaid - periodExpenses;
   const rows = stats.rows.filter((r) =>
     (reportType === 'ALL' || r._type === reportType) &&
@@ -1023,14 +1045,14 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
 
   const kpis = [
     isAll
-      ? { label: 'Total Gross Value', value: stats.totalValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${stats.clients} clients` }
+      ? { label: 'Total Gross Value', value: reportStats.totalValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${reportStats.clients} clients` }
       : { label: 'New Contracts Value', value: periodValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${periodClients} new clients this month` },
-    { label: isAll ? 'Total Amount Collected' : 'Collected This Month', value: periodPaid, icon: TrendingUp, tone: 'text-green-600', iconTone: 'text-green-600', bg: 'bg-green-50', sub: isAll ? `${stats.fullyPaid} fully paid` : `${allPayments.filter((p) => inMonth(p.date)).length} payments received` },
-    { label: 'Total Pending Balance', value: stats.totalPending, icon: IndianRupee, tone: 'text-red-500', iconTone: 'text-red-500', bg: 'bg-red-50', sub: isAll ? `${stats.clients - stats.fullyPaid} with balance / not set` : 'All clients, as of today' },
-    { label: isAll ? 'Total Expenses' : 'Expenses This Month', value: periodExpenses, icon: TrendingDown, tone: 'text-orange-600', iconTone: 'text-orange-600', bg: 'bg-orange-50', sub: `${periodExpenseList.length} expense entries` },
+    { label: isAll ? 'Total Amount Collected' : 'Collected This Month', value: periodPaid, icon: TrendingUp, tone: 'text-green-600', iconTone: 'text-green-600', bg: 'bg-green-50', sub: isAll ? `${reportStats.fullyPaid} fully paid` : `${periodPayments.length} payments received` },
+    { label: 'Total Pending Balance', value: reportStats.totalPending, icon: IndianRupee, tone: 'text-red-500', iconTone: 'text-red-500', bg: 'bg-red-50', sub: isAll ? `${reportStats.clients - reportStats.fullyPaid} with balance / not set` : 'All clients, as of today' },
+    { label: isAll ? 'Total Expenses' : 'Expenses This Month', value: periodExpenses, icon: TrendingDown, tone: 'text-orange-600', iconTone: 'text-orange-600', bg: 'bg-orange-50', sub: `${periodExpenseListFiltered.length} expense entries` },
     { label: isAll ? 'Net Profit' : 'Profit This Month', value: netProfit, icon: Wallet, tone: netProfit >= 0 ? 'text-emerald-700' : 'text-red-600', iconTone: 'text-emerald-700', bg: 'bg-emerald-50', sub: 'Collected − Expenses' },
   ];
-  const visibleExpenses = periodExpenseList.filter((e) => reportType === 'ALL' || e.businessType === reportType);
+  const visibleExpenses = periodExpenseListFiltered;
 
   return (
     <div className="space-y-6">
@@ -1120,8 +1142,8 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
         </div>
         <AnimatedBar pct={collectionRate} height="h-3" className="bg-gradient-to-r from-green-400 to-green-600" />
         <div className="flex justify-between text-[12px] text-ink-muted mt-2">
-          <span>Collected {inr(stats.totalPaid)}</span>
-          <span>Target {inr(stats.totalValue)}</span>
+          <span>Collected {inr(reportStats.totalPaid)}</span>
+          <span>Target {inr(reportStats.totalValue)}</span>
         </div>
       </div>
 
