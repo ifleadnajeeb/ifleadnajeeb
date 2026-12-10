@@ -23,7 +23,6 @@ const WORKFLOWS = {
 type BusinessType = keyof typeof WORKFLOWS;
 const BUSINESS_TYPES = Object.keys(WORKFLOWS) as BusinessType[];
 
-// Services offered per business. Items with options are picked per option (e.g. "FSSAI - State").
 type ServiceItem = { name: string; options?: string[] };
 const SERVICE_CATALOG: Record<string, ServiceItem[]> = {
   BUSINESS_SOLUTION: [
@@ -48,12 +47,11 @@ const SERVICE_CATALOG: Record<string, ServiceItem[]> = {
   SOFTWARE_SOLUTION: [{ name: 'ERP' }, { name: 'CRM' }, { name: 'Custom Software' }],
 };
 const svcKey = (name: string, option?: string) => (option ? `${name} - ${option}` : name);
-/** serviceType is saved as one text: "Trademark, GST, FSSAI - State" */
 const parseServices = (v?: string | null) => (v || '').split(',').map((x) => x.trim()).filter(Boolean);
 const joinServices = (list: string[]) => list.join(', ');
 const TOTAL_KEY = 'Total Project Value|';
-const START_KEY = 'Work Start Date|'; // "Work Start Date|2026-12-05"
-const END_KEY = 'Work End Date|';     // "Work End Date|2026-12-20"
+const START_KEY = 'Work Start Date|';
+const END_KEY = 'Work End Date|';
 
 const TYPE_LABEL: Record<string, string> = {
   BUSINESS_SOLUTION: 'Business Solution',
@@ -66,7 +64,6 @@ const TYPE_BADGE: Record<string, string> = {
   SOFTWARE_SOLUTION: 'bg-amber-50 text-amber-700 border-amber-100',
 };
 
-// Small animation library (no extra Tailwind plugin needed)
 const ANIM_CSS = `
 @keyframes cp-fade-up { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
 @keyframes cp-fade { from { opacity: 0 } to { opacity: 1 } }
@@ -100,23 +97,9 @@ function fmtDate(iso?: string) {
   return iso ? new Date(iso).toLocaleDateString('en-GB') : '—';
 }
 
-/**
- * completedSteps storage format (unchanged, backwards compatible):
- *   "Total Project Value|50000"  → contract value
- *   "Advance Payment|20000"      → payment step done with amount (older entries, no date)
- *   "Advance Payment|20000|2026-12-05" → payment step done with amount + payment date
- *   "Drafting"                   → normal step done
- *   "Work Start Date|2026-12-05" / "Work End Date|2026-12-20" → work schedule
- */
 type Payment = { step: string; amount: number; date: string };
-
-/** Work step done for one service of a package: "SVC::GST::Drafting" */
 const svcStepKey = (service: string, step: string) => `SVC::${service}::${step}`;
 
-/**
- * Package mode: when a customer has 2+ services, the work steps (non-payment steps) are tracked
- * separately for every service, while Advance Payment and Balance Payment stay shared.
- */
 function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINESS_SOLUTION', serviceType?: string | null) {
   let totalValue = 0;
   let totalPaid = 0;
@@ -153,7 +136,6 @@ function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINES
   const paySteps = flow.filter(isPaymentStep);
   const workSteps = flow.filter((st) => !isPaymentStep(st));
 
-  // A service step is done if it was ticked for that service (or, for older data, ticked for the whole customer)
   const svcDone: Record<string, boolean> = {};
   const svcProgress = services.map((svc) => {
     let done = 0;
@@ -183,7 +165,6 @@ function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINES
   };
 }
 
-/** The list API caps pageSize at 100 — fetch every page so reports include all customers. */
 async function fetchAllCustomers() {
   const all: any[] = [];
   let page = 1;
@@ -197,12 +178,6 @@ async function fetchAllCustomers() {
   return all.filter((c) => !isLedger(c));
 }
 
-// ═════════════════════════════════════════════════════════════
-//  Expenses
-//  Stored as entries on one hidden system record ("[System] Expense Ledger")
-//  through the existing customers API — no database migration needed.
-//  Entry format: EXP|id|businessType|amount|yyyy-mm-dd|addedBy|reason
-// ═════════════════════════════════════════════════════════════
 const LEDGER_NAME = '[System] Expense Ledger';
 const isLedger = (c: any) => c?.name === LEDGER_NAME;
 
@@ -250,12 +225,12 @@ async function addExpense(e: { businessType: BusinessType; amount: number; date:
     } as any);
     return;
   }
-  const fresh: any = await customersService.get(ledgers[0].id); // latest copy, so we never overwrite other entries
+  const fresh: any = await customersService.get(ledgers[0].id);
   await customersService.update(ledgers[0].id, { completedSteps: [...(fresh?.completedSteps || []), entry] } as any);
 }
 
 async function updateExpense(exp: Expense, e: { businessType: BusinessType; amount: number; date: string; reason: string }) {
-  const fresh: any = await customersService.get(exp.ledgerId); // latest copy, so we never overwrite other entries
+  const fresh: any = await customersService.get(exp.ledgerId);
   const entry = ['EXP', exp.id, e.businessType, String(e.amount), e.date, encodeURIComponent(exp.by), encodeURIComponent(e.reason)].join('|');
   const steps = (fresh?.completedSteps || []).map((s: string) => (s.startsWith(`EXP|${exp.id}|`) ? entry : s));
   await customersService.update(exp.ledgerId, { completedSteps: steps } as any);
@@ -267,7 +242,6 @@ async function deleteExpense(exp: Expense) {
   await customersService.update(exp.ledgerId, { completedSteps: steps } as any);
 }
 
-/** Deletes a customer through the existing customers service (method name differs between projects). */
 async function deleteCustomer(id: string) {
   const svc: any = customersService;
   const fn = svc.remove || svc.delete || svc.destroy;
@@ -280,15 +254,13 @@ const todayISO = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-// ─── Month helpers (monthly reports) ───
-/** ISO timestamp → local "yyyy-mm-dd" */
 const isoDay = (iso?: string) => {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-const monthKeyOf = (day: string) => (day || '').slice(0, 7); // "yyyy-mm"
+const monthKeyOf = (day: string) => (day || '').slice(0, 7);
 const monthLabel = (key: string, short = false) => {
   const [y, m] = key.split('-').map(Number);
   if (!y || !m) return key;
@@ -297,9 +269,6 @@ const monthLabel = (key: string, short = false) => {
 const zeroByType = () => Object.fromEntries(BUSINESS_TYPES.map((t) => [t, 0])) as Record<BusinessType, number>;
 const sumByType = (r: Record<BusinessType, number>) => BUSINESS_TYPES.reduce((a, t) => a + r[t], 0);
 
-// ═════════════════════════════════════════════════════════════
-//  Animated UI primitives
-// ═════════════════════════════════════════════════════════════
 function useCountUp(target: number, duration = 800) {
   const [value, setValue] = useState(0);
   const current = useRef(0);
@@ -359,7 +328,6 @@ function PayStatusBadge({ status }: { status: string }) {
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 
-/** Start / end dates with a status tag (Completed, Overdue, days left, starts in…) */
 function WorkDates({ start, end, done }: { start: string; end: string; done: boolean }) {
   if (!start && !end) return <span className="text-[12px] text-ink-muted italic">Not set</span>;
   const today = todayISO();
@@ -380,7 +348,6 @@ function WorkDates({ start, end, done }: { start: string; end: string; done: boo
   );
 }
 
-/** Multi-select service picker (chips). Keeps old values that are not in the catalog. */
 function ServicePicker({ type, value, onChange }: { type: string; value: string[]; onChange: (v: string[]) => void }) {
   const items = SERVICE_CATALOG[type] || [];
   const known = new Set(items.flatMap((i) => (i.options ? i.options.map((o) => svcKey(i.name, o)) : [i.name])));
@@ -424,7 +391,6 @@ function ServicePicker({ type, value, onChange }: { type: string; value: string[
   );
 }
 
-/** Small service pills for tables */
 function ServiceTags({ value, max = 2 }: { value?: string | null; max?: number }) {
   const list = parseServices(value);
   if (!list.length) return null;
@@ -448,9 +414,6 @@ function SkeletonRows({ rows = 5 }: { rows?: number }) {
   );
 }
 
-// ═════════════════════════════════════════════════════════════
-//  Page
-// ═════════════════════════════════════════════════════════════
 export default function CustomersPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
@@ -464,13 +427,12 @@ export default function CustomersPage() {
   const [confirmDel, setConfirmDel] = useState<{ ids: string[]; names: string[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Reports, expenses + business filters: Admin and BDM only
-  const REPORT_ROLES = ['ADMIN', 'BDM']; // add 'CEO', 'OP_MANAGER' here if they should see it too
+  const REPORT_ROLES = ['ADMIN', 'BDM'];
   const auth: any = useAuth();
   const authUser: any = auth?.user ?? auth;
   const role = String(typeof authUser?.role === 'string' ? authUser.role : authUser?.role?.name ?? '').toUpperCase();
   const canSeeReports = REPORT_ROLES.includes(role);
-  const canDelete = canSeeReports; // only Admin and BDM can delete customers
+  const canDelete = canSeeReports;
 
   useEffect(() => {
     if (!canSeeReports) { setViewMode('LIST'); setFilterType('ALL'); }
@@ -502,7 +464,6 @@ export default function CustomersPage() {
     <div className="space-y-5 pb-24">
       <style>{ANIM_CSS}</style>
 
-      {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3 cp-fade-up">
         <div>
           <h1 className="text-2xl font-semibold text-ink">Accounts</h1>
@@ -512,20 +473,11 @@ export default function CustomersPage() {
         <div className="flex items-center gap-2">
           {canSeeReports && (
             <div className="relative flex bg-gray-100 p-1 rounded-lg border border-ink-border">
-              <span
-                className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md bg-white shadow-sm transition-transform duration-300 ease-out"
-                style={{ transform: viewMode === 'LIST' ? 'translateX(0)' : 'translateX(100%)' }}
-              />
-              <button
-                onClick={() => setViewMode('LIST')}
-                className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'LIST' ? 'text-brand' : 'text-ink-muted hover:text-ink')}
-              >
+              <span className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md bg-white shadow-sm transition-transform duration-300 ease-out" style={{ transform: viewMode === 'LIST' ? 'translateX(0)' : 'translateX(100%)' }} />
+              <button onClick={() => setViewMode('LIST')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'LIST' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
                 <LayoutList className="w-4 h-4" /> List
               </button>
-              <button
-                onClick={() => setViewMode('ADMIN_REPORTS')}
-                className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'ADMIN_REPORTS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}
-              >
+              <button onClick={() => setViewMode('ADMIN_REPORTS')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'ADMIN_REPORTS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
                 <BarChart2 className="w-4 h-4" /> Reports
               </button>
             </div>
@@ -550,14 +502,7 @@ export default function CustomersPage() {
           {canSeeReports && (
             <div className="flex gap-2 overflow-x-auto pb-1">
               {(['ALL', ...BUSINESS_TYPES] as const).map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setFilterType(tab)}
-                  className={cn(
-                    'px-4 py-1.5 rounded-full text-[13px] font-medium transition-all whitespace-nowrap border',
-                    filterType === tab ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50 hover:text-ink',
-                  )}
-                >
+                <button key={tab} onClick={() => setFilterType(tab)} className={cn('px-4 py-1.5 rounded-full text-[13px] font-medium transition-all whitespace-nowrap border', filterType === tab ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50 hover:text-ink')}>
                   {tab === 'ALL' ? 'All Businesses' : TYPE_LABEL[tab]}
                 </button>
               ))}
@@ -578,12 +523,7 @@ export default function CustomersPage() {
             )}
             <div className="relative mb-3">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
-              <input
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                placeholder="Search by name, phone, email, company…"
-                className="w-full h-10 pl-9 pr-3 border border-ink-border rounded-md text-[14px] bg-ink-bg focus:outline-none focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/10 transition-all"
-              />
+              <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search by name, phone, email, company…" className="w-full h-10 pl-9 pr-3 border border-ink-border rounded-md text-[14px] bg-ink-bg focus:outline-none focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/10 transition-all" />
             </div>
 
             {isLoading && <SkeletonRows />}
@@ -620,12 +560,7 @@ export default function CustomersPage() {
                     {displayedCustomers.map((c: any, i: number) => {
                       const s = parseWorkflowData(c.completedSteps, typeOf(c), c.serviceType);
                       return (
-                        <tr
-                          key={c.id}
-                          onClick={() => setSelected(c.id)}
-                          className={cn('border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up', checked.has(c.id) && 'bg-red-50/60')}
-                          style={{ animationDelay: `${Math.min(i, 15) * 35}ms` }}
-                        >
+                        <tr key={c.id} onClick={() => setSelected(c.id)} className={cn('border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up', checked.has(c.id) && 'bg-red-50/60')} style={{ animationDelay: `${Math.min(i, 15) * 35}ms` }}>
                           {canDelete && (
                             <td className="pl-4 py-3" onClick={(e) => e.stopPropagation()}>
                               <input type="checkbox" checked={checked.has(c.id)} onChange={() => toggleOne(c.id)} className="w-4 h-4 accent-red-600 cursor-pointer" />
@@ -651,9 +586,7 @@ export default function CustomersPage() {
                             {s.totalValue > 0 || s.totalPaid > 0 ? (
                               <div className="flex flex-col gap-0.5">
                                 <span className="text-[12px] font-medium text-green-600">Paid: {inr(s.totalPaid)}</span>
-                                {s.pending > 0
-                                  ? <span className="text-[11.5px] text-red-500 font-medium">Pending: {inr(s.pending)}</span>
-                                  : s.totalValue > 0 && <span className="text-[11.5px] text-green-700 font-medium flex items-center gap-1"><Check className="w-3 h-3" /> Fully paid</span>}
+                                {s.pending > 0 ? <span className="text-[11.5px] text-red-500 font-medium">Pending: {inr(s.pending)}</span> : s.totalValue > 0 && <span className="text-[11.5px] text-green-700 font-medium flex items-center gap-1"><Check className="w-3 h-3" /> Fully paid</span>}
                               </div>
                             ) : (
                               <span className="text-[12px] text-ink-muted italic">No payments</span>
@@ -663,11 +596,7 @@ export default function CustomersPage() {
                           <td className="px-4 py-3 text-ink-muted">{fmtDate(c.createdAt)}</td>
                           {canDelete && (
                             <td className="px-4 py-3 text-right">
-                              <button
-                                onClick={(e) => { e.stopPropagation(); setConfirmDel({ ids: [c.id], names: [c.name] }); }}
-                                title="Delete customer"
-                                className="w-8 h-8 rounded-md text-ink-muted hover:text-red-600 hover:bg-red-50 transition-colors"
-                              >
+                              <button onClick={(e) => { e.stopPropagation(); setConfirmDel({ ids: [c.id], names: [c.name] }); }} title="Delete customer" className="w-8 h-8 rounded-md text-ink-muted hover:text-red-600 hover:bg-red-50 transition-colors">
                                 <Trash2 className="w-4 h-4 mx-auto" />
                               </button>
                             </td>
@@ -693,19 +622,8 @@ export default function CustomersPage() {
         <AdminReports key="reports" onOpenCustomer={setSelected} />
       )}
 
-      {createOpen && (
-        <CreateCustomerModal
-          onClose={() => setCreateOpen(false)}
-          onSuccess={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }}
-        />
-      )}
-      {selected && (
-        <CustomerDrawer
-          customerId={selected}
-          onClose={() => setSelected(null)}
-          onDelete={canDelete ? (id, name) => setConfirmDel({ ids: [id], names: [name] }) : undefined}
-        />
-      )}
+      {createOpen && <CreateCustomerModal onClose={() => setCreateOpen(false)} onSuccess={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }} />}
+      {selected && <CustomerDrawer customerId={selected} onClose={() => setSelected(null)} onDelete={canDelete ? (id, name) => setConfirmDel({ ids: [id], names: [name] }) : undefined} />}
       {confirmDel && (
         <ConfirmDeleteModal
           ids={confirmDel.ids}
@@ -716,9 +634,7 @@ export default function CustomersPage() {
             setChecked((prev) => { const n = new Set(prev); deletedIds.forEach((id) => n.delete(id)); return n; });
             if (selected && deletedIds.includes(selected)) setSelected(null);
             qc.invalidateQueries({ queryKey: ['customers'] });
-            setNotice(failed > 0
-              ? `${deletedIds.length} deleted, ${failed} could not be deleted (no permission or server error).`
-              : `${deletedIds.length} customer${deletedIds.length > 1 ? 's' : ''} deleted.`);
+            setNotice(failed > 0 ? `${deletedIds.length} deleted, ${failed} could not be deleted (no permission or server error).` : `${deletedIds.length} customer${deletedIds.length > 1 ? 's' : ''} deleted.`);
           }}
         />
       )}
@@ -729,20 +645,11 @@ export default function CustomersPage() {
           </div>
         </div>
       )}
-      {expenseOpen && canSeeReports && (
-        <AddExpenseModal
-          userName={authUser?.name || role || 'User'}
-          onClose={() => setExpenseOpen(false)}
-          onSuccess={() => { setExpenseOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }}
-        />
-      )}
+      {expenseOpen && canSeeReports && <AddExpenseModal userName={authUser?.name || role || 'User'} onClose={() => setExpenseOpen(false)} onSuccess={() => { setExpenseOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }} />}
     </div>
   );
 }
 
-// ═════════════════════════════════════════════════════════════
-//  Confirm Delete Modal
-// ═════════════════════════════════════════════════════════════
 function ConfirmDeleteModal({ ids, names, onClose, onDone }: { ids: string[]; names: string[]; onClose: () => void; onDone: (deletedIds: string[], failed: number) => void }) {
   const [deleting, setDeleting] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -800,9 +707,6 @@ function ConfirmDeleteModal({ ids, names, onClose, onDone }: { ids: string[]; na
   );
 }
 
-// ═════════════════════════════════════════════════════════════
-//  Add Expense Modal
-// ═════════════════════════════════════════════════════════════
 function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: string; expense?: Expense; onClose: () => void; onSuccess: () => void }) {
   const editing = !!expense;
   const [businessType, setBusinessType] = useState<BusinessType>(expense?.businessType ?? 'BUSINESS_SOLUTION');
@@ -842,12 +746,7 @@ function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: 
             <label className="block text-[13px] text-ink-muted mb-1.5">Business *</label>
             <div className="grid grid-cols-3 gap-2">
               {BUSINESS_TYPES.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setBusinessType(t)}
-                  className={cn('px-2 py-2 rounded-md border text-[12.5px] font-medium transition-all', businessType === t ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50')}
-                >
+                <button key={t} type="button" onClick={() => setBusinessType(t)} className={cn('px-2 py-2 rounded-md border text-[12.5px] font-medium transition-all', businessType === t ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50')}>
                   {TYPE_LABEL[t]}
                 </button>
               ))}
@@ -878,24 +777,15 @@ function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: 
   );
 }
 
-// ═════════════════════════════════════════════════════════════
-//  Admin Reports
-// ═════════════════════════════════════════════════════════════
 function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void }) {
   const [reportType, setReportType] = useState<'ALL' | BusinessType>('ALL');
   const [reportSearch, setReportSearch] = useState('');
-  const [month, setMonth] = useState<string>('ALL'); // 'ALL' or 'yyyy-mm'
+  const [month, setMonth] = useState<string>('ALL');
+  const visibleTypes = reportType === 'ALL' ? BUSINESS_TYPES : [reportType];
 
-  const { data: allCustomers, isLoading, isError, refetch, isFetching } = useQuery({
-    queryKey: ['customers', 'report-all'],
-    queryFn: fetchAllCustomers,
-  });
-
+  const { data: allCustomers, isLoading, isError, refetch, isFetching } = useQuery({ queryKey: ['customers', 'report-all'], queryFn: fetchAllCustomers });
   const qc = useQueryClient();
-  const { data: expenses = [], isLoading: expensesLoading } = useQuery({
-    queryKey: ['customers', 'expenses'],
-    queryFn: fetchExpenses,
-  });
+  const { data: expenses = [], isLoading: expensesLoading } = useQuery({ queryKey: ['customers', 'expenses'], queryFn: fetchExpenses });
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
 
@@ -907,7 +797,6 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
       qc.invalidateQueries({ queryKey: ['customers'] });
     } catch { window.alert('Could not delete the expense. Please try again.'); } finally { setDeletingId(null); }
   };
-
 
   const stats = useMemo(() => {
     const out = {
@@ -936,42 +825,26 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
   const reportStats = useMemo(() => {
     if (reportType === 'ALL') return stats;
     const filteredRows = stats.rows.filter((r: any) => r._type === reportType);
-    return {
-      ...stats,
-      totalValue: filteredRows.reduce((a, r) => a + r._s.totalValue, 0),
-      totalPaid: filteredRows.reduce((a, r) => a + r._s.totalPaid, 0),
-      totalPending: filteredRows.reduce((a, r) => a + r._s.pending, 0),
-      clients: filteredRows.length,
-      fullyPaid: filteredRows.filter((r) => r._s.payStatus === 'PAID').length,
-    };
+    return { ...stats, totalValue: filteredRows.reduce((a, r) => a + r._s.totalValue, 0), totalPaid: filteredRows.reduce((a, r) => a + r._s.totalPaid, 0), totalPending: filteredRows.reduce((a, r) => a + r._s.pending, 0), clients: filteredRows.length, fullyPaid: filteredRows.filter((r) => r._s.payStatus === 'PAID').length };
   }, [stats, reportType]);
 
-  // Every payment of every client, with its date (older payments without a date use the client's created date)
   const allPayments = useMemo(() => {
     const out: { step: string; amount: number; date: string; dated: boolean; customerId: string; name: string; type: BusinessType }[] = [];
     (allCustomers || []).forEach((c: any) => {
       const t = typeOf(c);
-      parseWorkflowData(c.completedSteps, t).payments.forEach((p) => {
-        out.push({ ...p, date: p.date || isoDay(c.createdAt), dated: !!p.date, customerId: c.id, name: c.name, type: t });
-      });
+      parseWorkflowData(c.completedSteps, t).payments.forEach((p) => { out.push({ ...p, date: p.date || isoDay(c.createdAt), dated: !!p.date, customerId: c.id, name: c.name, type: t }); });
     });
     return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   }, [allCustomers]);
 
-  // Month-wise summary (newest month first)
   const monthly = useMemo(() => {
     const map: Record<string, { collected: Record<BusinessType, number>; expenses: Record<BusinessType, number>; payments: number; newClients: number }> = {};
-    const get = (k: string) => {
-      if (!map[k]) map[k] = { collected: zeroByType(), expenses: zeroByType(), payments: 0, newClients: 0 };
-      return map[k];
-    };
+    const get = (k: string) => { if (!map[k]) map[k] = { collected: zeroByType(), expenses: zeroByType(), payments: 0, newClients: 0 }; return map[k]; };
     allPayments.forEach((p) => { if (p.date) { const m = get(monthKeyOf(p.date)); m.collected[p.type] += p.amount; m.payments += 1; } });
     expenses.forEach((e) => { if (e.date) get(monthKeyOf(e.date)).expenses[e.businessType] += e.amount; });
     (allCustomers || []).forEach((c: any) => { const d = isoDay(c.createdAt); if (d) get(monthKeyOf(d)).newClients += 1; });
-    get(monthKeyOf(todayISO())); // always show the current month
-    return Object.entries(map)
-      .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-      .map(([key, v]) => ({ key, ...v, totalCollected: sumByType(v.collected), totalExpenses: sumByType(v.expenses) }));
+    get(monthKeyOf(todayISO()));
+    return Object.entries(map).sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([key, v]) => ({ key, ...v, totalCollected: sumByType(v.collected), totalExpenses: sumByType(v.expenses) }));
   }, [allPayments, expenses, allCustomers]);
 
   const isAll = month === 'ALL';
@@ -982,228 +855,105 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
   const olderMonth = isAll ? monthKeys[0] : monthKeys[monthIdx + 1];
   const newerMonth = isAll ? undefined : monthKeys[monthIdx - 1];
 
-  // Figures for the selected period (all time or one month)
   const periodExpenseList = expenses.filter((e) => inMonth(e.date));
   const periodByType = Object.fromEntries(BUSINESS_TYPES.map((t) => {
     const newClients = stats.rows.filter((r) => r._type === t && (isAll || monthKeyOf(isoDay(r.createdAt)) === month));
-    return [t, {
-      count: newClients.length,
-      value: newClients.reduce((a, r) => a + r._s.totalValue, 0),
-      paid: allPayments.filter((p) => p.type === t && inMonth(p.date)).reduce((a, p) => a + p.amount, 0),
-      pending: stats.byType[t].pending,
-      expenses: periodExpenseList.filter((e) => e.businessType === t).reduce((a, e) => a + e.amount, 0),
-    }];
+    return [t, { count: newClients.length, value: newClients.reduce((a, r) => a + r._s.totalValue, 0), paid: allPayments.filter((p) => p.type === t && inMonth(p.date)).reduce((a, p) => a + p.amount, 0), pending: stats.byType[t].pending, expenses: periodExpenseList.filter((e) => e.businessType === t).reduce((a, e) => a + e.amount, 0) }];
   })) as Record<BusinessType, { count: number; value: number; paid: number; pending: number; expenses: number }>;
 
-  const periodValue = reportType === 'ALL'
-    ? BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].value, 0)
-    : periodByType[reportType].value;
-  const periodClients = reportType === 'ALL'
-    ? BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].count, 0)
-    : periodByType[reportType].count;
-  
+  const periodValue = reportType === 'ALL' ? BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].value, 0) : periodByType[reportType].value;
+  const periodClients = reportType === 'ALL' ? BUSINESS_TYPES.reduce((a, t) => a + periodByType[t].count, 0) : periodByType[reportType].count;
   const periodPayments = allPayments.filter((p) => inMonth(p.date) && (reportType === 'ALL' || p.type === reportType));
   const periodPaid = periodPayments.reduce((a, p) => a + p.amount, 0);
-
   const periodExpenseListFiltered = periodExpenseList.filter((e) => reportType === 'ALL' || e.businessType === reportType);
   const periodExpenses = periodExpenseListFiltered.reduce((a, e) => a + e.amount, 0);
-
   const monthClientIds = new Set(allPayments.filter((p) => inMonth(p.date)).map((p) => p.customerId));
   const maxMonthCollected = Math.max(1, ...monthly.map((m) => m.totalCollected));
-
   const collectionRate = reportStats.totalValue > 0 ? (reportStats.totalPaid / reportStats.totalValue) * 100 : 0;
   const netProfit = periodPaid - periodExpenses;
-  const rows = stats.rows.filter((r) =>
-    (reportType === 'ALL' || r._type === reportType) &&
-    (isAll || monthClientIds.has(r.id) || monthKeyOf(isoDay(r.createdAt)) === month) &&
-    (!reportSearch || String(r.name).toLowerCase().includes(reportSearch.toLowerCase())),
-  );
+  const rows = stats.rows.filter((r) => (reportType === 'ALL' || r._type === reportType) && (isAll || monthClientIds.has(r.id) || monthKeyOf(isoDay(r.createdAt)) === month) && (!reportSearch || String(r.name).toLowerCase().includes(reportSearch.toLowerCase())));
 
-  if (isLoading || expensesLoading) {
-    return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {[0, 1, 2].map((i) => <div key={i} className="cp-skeleton h-28 rounded-xl" />)}
-        </div>
-        <div className="cp-skeleton h-6 w-56 rounded" />
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {[0, 1, 2].map((i) => <div key={i} className="cp-skeleton h-44 rounded-xl" />)}
-        </div>
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div className="bg-white border border-red-200 rounded-xl p-8 text-center cp-fade-up">
-        <AlertCircle className="w-8 h-8 text-red-500 mx-auto mb-2" />
-        <p className="text-ink font-medium">Could not load the financial report.</p>
-        <button onClick={() => refetch()} className="mt-3 px-4 py-2 rounded-md bg-brand text-white text-[13px]">Try again</button>
-      </div>
-    );
-  }
+  if (isLoading || expensesLoading) return <div className="space-y-4"><div className="grid grid-cols-1 md:grid-cols-3 gap-4">{[0, 1, 2].map((i) => <div key={i} className="cp-skeleton h-28 rounded-xl" />)}</div><div className="cp-skeleton h-6 w-56 rounded" /><div className="grid grid-cols-1 lg:grid-cols-3 gap-4">{[0, 1, 2].map((i) => <div key={i} className="cp-skeleton h-44 rounded-xl" />)}</div></div>;
+  if (isError) return <div className="bg-white border border-red-200 rounded-xl p-8 text-center cp-fade-up"><AlertCircle className="w-8 h-8 text-red-500 mx-auto mb-2" /><p className="text-ink font-medium">Could not load the financial report.</p><button onClick={() => refetch()} className="mt-3 px-4 py-2 rounded-md bg-brand text-white text-[13px]">Try again</button></div>;
 
   const kpis = [
-    isAll
-      ? { label: 'Total Gross Value', value: reportStats.totalValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${reportStats.clients} clients` }
-      : { label: 'New Contracts Value', value: periodValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${periodClients} new clients this month` },
+    isAll ? { label: 'Total Gross Value', value: reportStats.totalValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${reportStats.clients} clients` } : { label: 'New Contracts Value', value: periodValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${periodClients} new clients this month` },
     { label: isAll ? 'Total Amount Collected' : 'Collected This Month', value: periodPaid, icon: TrendingUp, tone: 'text-green-600', iconTone: 'text-green-600', bg: 'bg-green-50', sub: isAll ? `${reportStats.fullyPaid} fully paid` : `${periodPayments.length} payments received` },
     { label: 'Total Pending Balance', value: reportStats.totalPending, icon: IndianRupee, tone: 'text-red-500', iconTone: 'text-red-500', bg: 'bg-red-50', sub: isAll ? `${reportStats.clients - reportStats.fullyPaid} with balance / not set` : 'All clients, as of today' },
     { label: isAll ? 'Total Expenses' : 'Expenses This Month', value: periodExpenses, icon: TrendingDown, tone: 'text-orange-600', iconTone: 'text-orange-600', bg: 'bg-orange-50', sub: `${periodExpenseListFiltered.length} expense entries` },
     { label: isAll ? 'Net Profit' : 'Profit This Month', value: netProfit, icon: Wallet, tone: netProfit >= 0 ? 'text-emerald-700' : 'text-red-600', iconTone: 'text-emerald-700', bg: 'bg-emerald-50', sub: 'Collected − Expenses' },
   ];
-  const visibleExpenses = periodExpenseListFiltered;
 
   return (
     <div className="space-y-6">
-      {editingExpense && (
-        <AddExpenseModal
-          userName={editingExpense.by}
-          expense={editingExpense}
-          onClose={() => setEditingExpense(null)}
-          onSuccess={() => { setEditingExpense(null); qc.invalidateQueries({ queryKey: ['customers'] }); }}
-        />
-      )}
-      {/* Month selector & Business Type Filter */}
+      {editingExpense && <AddExpenseModal userName={editingExpense.by} expense={editingExpense} onClose={() => setEditingExpense(null)} onSuccess={() => { setEditingExpense(null); qc.invalidateQueries({ queryKey: ['customers'] }); }} />}
       <div className="bg-white border border-ink-border rounded-xl p-3 shadow-sm flex items-center justify-between flex-wrap gap-3 cp-fade-up">
         <div className="flex items-center gap-4 flex-wrap">
-          <div className="flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-brand" />
-            <span className="text-[14px] font-semibold text-ink">Report period:</span>
-            <span key={month} className="text-[14px] font-bold text-brand cp-fade">{periodName}</span>
-          </div>
+          <div className="flex items-center gap-2"><Calendar className="w-5 h-5 text-brand" /><span className="text-[14px] font-semibold text-ink">Report period:</span><span key={month} className="text-[14px] font-bold text-brand cp-fade">{periodName}</span></div>
           <div className="flex items-center gap-2 border-l border-ink-border pl-4">
             <Briefcase className="w-4 h-4 text-ink-muted" />
-            <select
-              value={reportType}
-              onChange={(e) => setReportType(e.target.value as any)}
-              className="h-9 px-3 border border-ink-border rounded-md text-[13px] bg-white focus:outline-none focus:border-brand font-medium"
-            >
+            <select value={reportType} onChange={(e) => setReportType(e.target.value as any)} className="h-9 px-3 border border-ink-border rounded-md text-[13px] bg-white focus:outline-none focus:border-brand font-medium">
               <option value="ALL">All Businesses Report</option>
               {BUSINESS_TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]} Report</option>)}
             </select>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => olderMonth && setMonth(olderMonth)}
-            disabled={!olderMonth}
-            title="Previous month"
-            className="w-9 h-9 rounded-md border border-ink-border flex items-center justify-center text-ink-muted hover:bg-gray-50 disabled:opacity-40"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <select
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="h-9 px-3 border border-ink-border rounded-md text-[13px] bg-white focus:outline-none focus:border-brand"
-          >
-            <option value="ALL">All Time</option>
-            {monthKeys.map((k) => <option key={k} value={k}>{monthLabel(k)}</option>)}
-          </select>
-          <button
-            onClick={() => newerMonth && setMonth(newerMonth)}
-            disabled={!newerMonth}
-            title="Next month"
-            className="w-9 h-9 rounded-md border border-ink-border flex items-center justify-center text-ink-muted hover:bg-gray-50 disabled:opacity-40"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          <button onClick={() => olderMonth && setMonth(olderMonth)} disabled={!olderMonth} title="Previous month" className="w-9 h-9 rounded-md border border-ink-border flex items-center justify-center text-ink-muted hover:bg-gray-50 disabled:opacity-40"><ChevronLeft className="w-4 h-4" /></button>
+          <select value={month} onChange={(e) => setMonth(e.target.value)} className="h-9 px-3 border border-ink-border rounded-md text-[13px] bg-white focus:outline-none focus:border-brand"><option value="ALL">All Time</option>{monthKeys.map((k) => <option key={k} value={k}>{monthLabel(k)}</option>)}</select>
+          <button onClick={() => newerMonth && setMonth(newerMonth)} disabled={!newerMonth} title="Next month" className="w-9 h-9 rounded-md border border-ink-border flex items-center justify-center text-ink-muted hover:bg-gray-50 disabled:opacity-40"><ChevronRight className="w-4 h-4" /></button>
           <button onClick={() => setMonth(monthKeyOf(todayISO()))} className={cn('h-9 px-3 rounded-md text-[13px] font-medium border transition-all', month === monthKeyOf(todayISO()) ? 'bg-brand text-white border-brand' : 'border-ink-border text-ink-muted hover:bg-gray-50')}>This Month</button>
           <button onClick={() => setMonth('ALL')} className={cn('h-9 px-3 rounded-md text-[13px] font-medium border transition-all', isAll ? 'bg-brand text-white border-brand' : 'border-ink-border text-ink-muted hover:bg-gray-50')}>All Time</button>
         </div>
       </div>
 
-      {/* KPI cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         {kpis.map((k, i) => (
           <div key={`${k.label}-${month}`} className="group bg-white border border-ink-border rounded-xl p-5 shadow-sm relative overflow-hidden hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up" style={{ animationDelay: `${i * 80}ms` }}>
             <div className={cn('absolute -top-6 -right-6 w-28 h-28 rounded-full transition-transform duration-500 group-hover:scale-125', k.bg)} />
-            <div className="relative">
-              <div className={cn('flex items-center gap-2.5 mb-2', k.iconTone)}>
-                <k.icon className="w-5 h-5" />
-                <h3 className={cn('font-semibold text-[14px]', i === 0 ? 'text-ink-muted' : '')}>{k.label}</h3>
-              </div>
-              <p className={cn('text-2xl font-bold', k.tone)}>{k.value < 0 && '−'}<Money value={Math.abs(k.value)} /></p>
-              <p className="text-[12px] text-ink-muted mt-1">{k.sub}</p>
-            </div>
+            <div className="relative"><div className={cn('flex items-center gap-2.5 mb-2', k.iconTone)}><k.icon className="w-5 h-5" /><h3 className={cn('font-semibold text-[14px]', i === 0 ? 'text-ink-muted' : '')}>{k.label}</h3></div><p className={cn('text-2xl font-bold', k.tone)}>{k.value < 0 && '−'}<Money value={Math.abs(k.value)} /></p><p className="text-[12px] text-ink-muted mt-1">{k.sub}</p></div>
           </div>
         ))}
       </div>
 
-      {/* Collection rate */}
       <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm cp-fade-up" style={{ animationDelay: '240ms' }}>
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><Percent className="w-4 h-4 text-brand" /> Overall Collection Rate <span className="text-[11px] font-normal text-ink-muted">(all time)</span></h3>
-          <div className="flex items-center gap-3">
-            {isFetching && <span className="text-[11px] text-ink-muted">Refreshing…</span>}
-            <span className="text-[15px] font-bold text-green-600">{collectionRate.toFixed(1)}%</span>
-          </div>
-        </div>
+        <div className="flex items-center justify-between mb-2"><h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><Percent className="w-4 h-4 text-brand" /> Overall Collection Rate <span className="text-[11px] font-normal text-ink-muted">(all time)</span></h3><div className="flex items-center gap-3">{isFetching && <span className="text-[11px] text-ink-muted">Refreshing…</span>}<span className="text-[15px] font-bold text-green-600">{collectionRate.toFixed(1)}%</span></div></div>
         <AnimatedBar pct={collectionRate} height="h-3" className="bg-gradient-to-r from-green-400 to-green-600" />
-        <div className="flex justify-between text-[12px] text-ink-muted mt-2">
-          <span>Collected {inr(reportStats.totalPaid)}</span>
-          <span>Target {inr(reportStats.totalValue)}</span>
-        </div>
+        <div className="flex justify-between text-[12px] text-ink-muted mt-2"><span>Collected {inr(reportStats.totalPaid)}</span><span>Target {inr(reportStats.totalValue)}</span></div>
       </div>
 
-      {/* Business type breakdown */}
       <div>
         <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2"><PieChart className="w-5 h-5 text-brand" /> Business Type Breakdown <span className="text-[12px] font-medium text-ink-muted">— {periodName}</span></h3>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {BUSINESS_TYPES.map((type, i) => {
-            const s = periodByType[type];
-            const all = stats.byType[type];
-            const pct = all.value > 0 ? (all.paid / all.value) * 100 : 0;
-            const exp = s.expenses;
-            const profit = s.paid - exp;
+        <div className={cn("grid gap-4", visibleTypes.length === 3 ? "grid-cols-1 lg:grid-cols-3" : "grid-cols-1")}>
+          {visibleTypes.map((type, i) => {
+            const s = periodByType[type]; const all = stats.byType[type]; const pct = all.value > 0 ? (all.paid / all.value) * 100 : 0; const exp = s.expenses; const profit = s.paid - exp;
             return (
-              <button
-                key={`${type}-${month}`}
-                onClick={() => setReportType(reportType === type ? 'ALL' : type)}
-                className={cn(
-                  'text-left bg-white border rounded-xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up',
-                  reportType === type ? 'border-brand ring-2 ring-brand/15' : 'border-ink-border',
-                )}
-                style={{ animationDelay: `${300 + i * 80}ms` }}
-              >
-                <div className="flex items-center justify-between mb-3 pb-2 border-b border-ink-border">
-                  <h4 className="font-bold text-brand uppercase tracking-wide text-[14px]">{TYPE_LABEL[type]}</h4>
-                  <span className="text-[11px] text-ink-muted">{reportType === type ? 'Filtering ✓' : 'Click to filter'}</span>
-                </div>
+              <button key={`${type}-${month}`} onClick={() => setReportType(reportType === type ? 'ALL' : type)} className={cn('text-left bg-white border rounded-xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up', reportType === type ? 'border-brand ring-2 ring-brand/15' : 'border-ink-border')} style={{ animationDelay: `${300 + i * 80}ms` }}>
+                <div className="flex items-center justify-between mb-3 pb-2 border-b border-ink-border"><h4 className="font-bold text-brand uppercase tracking-wide text-[14px]">{TYPE_LABEL[type]}</h4><span className="text-[11px] text-ink-muted">{reportType === type ? 'Filtering ✓' : 'Click to filter'}</span></div>
                 <div className="space-y-2 text-[13px]">
                   <div className="flex justify-between"><span className="text-ink-muted">{isAll ? 'Total Clients' : 'New Clients'}</span><span className="font-semibold">{s.count}</span></div>
                   <div className="flex justify-between"><span className="text-ink-muted">{isAll ? 'Contract Value' : 'New Contract Value'}</span><Money value={s.value} className="font-semibold" /></div>
                   <div className="flex justify-between text-green-600"><span>{isAll ? 'Collected' : 'Collected this month'}</span><Money value={s.paid} className="font-semibold" /></div>
                   <div className="flex justify-between text-red-500"><span>Pending {!isAll && <span className="text-[10.5px] text-ink-muted">(as of today)</span>}</span><Money value={s.pending} className="font-semibold" /></div>
                   <div className="flex justify-between text-orange-600"><span>{isAll ? 'Expenses' : 'Expenses this month'}</span><Money value={exp} className="font-semibold" /></div>
-                  <div className={cn('flex justify-between pt-2 border-t border-dashed border-ink-border font-bold', profit >= 0 ? 'text-emerald-700' : 'text-red-600')}>
-                    <span>Profit</span><span>{profit < 0 && '−'}<Money value={Math.abs(profit)} /></span>
-                  </div>
+                  <div className={cn('flex justify-between pt-2 border-t border-dashed border-ink-border font-bold', profit >= 0 ? 'text-emerald-700' : 'text-red-600')}><span>Profit</span><span>{profit < 0 && '−'}<Money value={Math.abs(profit)} /></span></div>
                 </div>
-                <div className="mt-3">
-                  <AnimatedBar pct={pct} className="bg-green-500" />
-                  <div className="text-[11px] text-ink-muted mt-1 text-right">{pct.toFixed(0)}% collected (all time)</div>
-                </div>
+                <div className="mt-3"><AnimatedBar pct={pct} className="bg-green-500" /><div className="text-[11px] text-ink-muted mt-1 text-right">{pct.toFixed(0)}% collected (all time)</div></div>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Month-wise report */}
       <div>
-        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2">
-          <CalendarDays className="w-5 h-5 text-brand" /> Month-wise Report
-          <span className="text-[12px] font-normal text-ink-muted">Click a month to see its details</span>
-        </h3>
+        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2"><CalendarDays className="w-5 h-5 text-brand" /> Month-wise Report <span className="text-[12px] font-normal text-ink-muted">Click a month to see its details</span></h3>
         <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[980px]">
               <thead className="bg-ink-bg">
                 <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
                   <th className="px-4 py-3">Month</th>
-                  {BUSINESS_TYPES.map((t) => <th key={t} className="px-4 py-3 text-right">{TYPE_LABEL[t].split(' ')[0]}</th>)}
+                  {visibleTypes.map((t) => <th key={t} className="px-4 py-3 text-right">{TYPE_LABEL[t].split(' ')[0]}</th>)}
                   <th className="px-4 py-3 text-green-600">Total Collected</th>
                   <th className="px-4 py-3 text-right text-orange-600">Expenses</th>
                   <th className="px-4 py-3 text-right">Profit</th>
@@ -1213,26 +963,12 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
               </thead>
               <tbody>
                 {monthly.map((m, i) => {
-                  const profit = m.totalCollected - m.totalExpenses;
-                  const active = month === m.key;
+                  const profit = m.totalCollected - m.totalExpenses; const active = month === m.key;
                   return (
-                    <tr
-                      key={m.key}
-                      onClick={() => setMonth(active ? 'ALL' : m.key)}
-                      className={cn('border-t border-ink-border cursor-pointer transition-colors cp-fade-up', active ? 'bg-brand-light/60' : 'hover:bg-brand-light/30')}
-                      style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
-                    >
-                      <td className="px-4 py-3 font-medium text-ink whitespace-nowrap">
-                        {monthLabel(m.key)}
-                        {m.key === monthKeyOf(todayISO()) && <span className="ml-2 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-brand/10 text-brand">Current</span>}
-                      </td>
-                      {BUSINESS_TYPES.map((t) => (
-                        <td key={t} className="px-4 py-3 text-right text-ink-muted">{m.collected[t] > 0 ? inr(m.collected[t]) : '—'}</td>
-                      ))}
-                      <td className="px-4 py-3 w-48">
-                        <div className="font-semibold text-green-600">{inr(m.totalCollected)}</div>
-                        <AnimatedBar pct={(m.totalCollected / maxMonthCollected) * 100} className="bg-green-500" height="h-1" />
-                      </td>
+                    <tr key={m.key} onClick={() => setMonth(active ? 'ALL' : m.key)} className={cn('border-t border-ink-border cursor-pointer transition-colors cp-fade-up', active ? 'bg-brand-light/60' : 'hover:bg-brand-light/30')} style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
+                      <td className="px-4 py-3 font-medium text-ink whitespace-nowrap">{monthLabel(m.key)}{m.key === monthKeyOf(todayISO()) && <span className="ml-2 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-brand/10 text-brand">Current</span>}</td>
+                      {visibleTypes.map((t) => (<td key={t} className="px-4 py-3 text-right text-ink-muted">{m.collected[t] > 0 ? inr(m.collected[t]) : '—'}</td>))}
+                      <td className="px-4 py-3 w-48"><div className="font-semibold text-green-600">{inr(m.totalCollected)}</div><AnimatedBar pct={(m.totalCollected / maxMonthCollected) * 100} className="bg-green-500" height="h-1" /></td>
                       <td className="px-4 py-3 text-right font-medium text-orange-600">{inr(m.totalExpenses)}</td>
                       <td className={cn('px-4 py-3 text-right font-bold', profit >= 0 ? 'text-emerald-700' : 'text-red-600')}>{profit < 0 ? '−' : ''}{inr(Math.abs(profit))}</td>
                       <td className="px-4 py-3 text-right text-ink-muted">{m.payments}</td>
@@ -1244,7 +980,7 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
               <tfoot className="bg-ink-bg border-t border-ink-border font-semibold text-[13px]">
                 <tr>
                   <td className="px-4 py-3">Total</td>
-                  {BUSINESS_TYPES.map((t) => <td key={t} className="px-4 py-3 text-right">{inr(monthly.reduce((a, m) => a + m.collected[t], 0))}</td>)}
+                  {visibleTypes.map((t) => <td key={t} className="px-4 py-3 text-right">{inr(monthly.reduce((a, m) => a + m.collected[t], 0))}</td>)}
                   <td className="px-4 py-3 text-green-600">{inr(monthly.reduce((a, m) => a + m.totalCollected, 0))}</td>
                   <td className="px-4 py-3 text-right text-orange-600">{inr(monthly.reduce((a, m) => a + m.totalExpenses, 0))}</td>
                   <td className="px-4 py-3 text-right">{inr(monthly.reduce((a, m) => a + m.totalCollected - m.totalExpenses, 0))}</td>
@@ -1257,7 +993,6 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
         </div>
       </div>
 
-      {/* Payments received in the period */}
       <div>
         <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2">
           <IndianRupee className="w-5 h-5 text-brand" /> Payments Received — {periodName}
@@ -1267,157 +1002,61 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
         <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
           <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
             <table className="w-full text-sm min-w-[760px]">
-              <thead className="bg-ink-bg sticky top-0">
-                <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
-                  <th className="px-5 py-3">Date</th>
-                  <th className="px-5 py-3">Client</th>
-                  <th className="px-5 py-3">Business</th>
-                  <th className="px-5 py-3">Payment Step</th>
-                  <th className="px-5 py-3 text-right">Amount</th>
-                </tr>
-              </thead>
+              <thead className="bg-ink-bg sticky top-0"><tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold"><th className="px-5 py-3">Date</th><th className="px-5 py-3">Client</th><th className="px-5 py-3">Business</th><th className="px-5 py-3">Payment Step</th><th className="px-5 py-3 text-right">Amount</th></tr></thead>
               <tbody>
-                {periodPayments.length === 0 && (
-                  <tr><td colSpan={5} className="px-5 py-10 text-center text-ink-muted">No payments received in {periodName}.</td></tr>
-                )}
+                {periodPayments.length === 0 && (<tr><td colSpan={5} className="px-5 py-10 text-center text-ink-muted">No payments received in {periodName}.</td></tr>)}
                 {periodPayments.map((p, i) => (
-                  <tr
-                    key={`${p.customerId}-${p.step}`}
-                    onClick={() => onOpenCustomer(p.customerId)}
-                    className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up"
-                    style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}
-                  >
-                    <td className="px-5 py-3 text-ink-muted whitespace-nowrap" title={p.dated ? '' : 'Payment date was not recorded — showing the client created date'}>
-                      {fmtDate(p.date)}{!p.dated && <span className="text-amber-500"> *</span>}
-                    </td>
-                    <td className="px-5 py-3 font-medium text-ink">{p.name}</td>
-                    <td className="px-5 py-3"><TypeBadge type={p.type} /></td>
-                    <td className="px-5 py-3 text-ink-muted">{p.step}</td>
-                    <td className="px-5 py-3 text-right font-semibold text-green-600 whitespace-nowrap">{inr(p.amount)}</td>
+                  <tr key={`${p.customerId}-${p.step}`} onClick={() => onOpenCustomer(p.customerId)} className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up" style={{ animationDelay: `${Math.min(i, 15) * 25}ms` }}>
+                    <td className="px-5 py-3 text-ink-muted whitespace-nowrap" title={p.dated ? '' : 'Payment date was not recorded — showing the client created date'}>{fmtDate(p.date)}{!p.dated && <span className="text-amber-500"> *</span>}</td>
+                    <td className="px-5 py-3 font-medium text-ink">{p.name}</td><td className="px-5 py-3"><TypeBadge type={p.type} /></td><td className="px-5 py-3 text-ink-muted">{p.step}</td><td className="px-5 py-3 text-right font-semibold text-green-600 whitespace-nowrap">{inr(p.amount)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </div>
-        {periodPayments.some((p) => !p.dated) && (
-          <p className="text-[11.5px] text-ink-muted mt-1.5"><span className="text-amber-500">*</span> Old payment saved before dates were tracked — the client's created date is used instead.</p>
-        )}
       </div>
 
-      {/* Detailed table */}
       <div>
         <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-          <h3 className="text-[16px] font-semibold text-ink flex items-center gap-2">
-            <FileText className="w-5 h-5 text-brand" /> Detailed Client Financials
-            {!isAll && <span className="text-[12px] font-medium text-ink-muted">— clients with activity in {periodName}</span>}
-            {reportType !== 'ALL' && (
-              <button onClick={() => setReportType('ALL')} className="ml-1 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">
-                {TYPE_LABEL[reportType]} <X className="w-3 h-3" />
-              </button>
-            )}
-          </h3>
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-muted" />
-            <input value={reportSearch} onChange={(e) => setReportSearch(e.target.value)} placeholder="Search client…" className="h-9 pl-8 pr-3 w-56 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand" />
-          </div>
+          <h3 className="text-[16px] font-semibold text-ink flex items-center gap-2"><FileText className="w-5 h-5 text-brand" /> Detailed Client Financials {!isAll && <span className="text-[12px] font-medium text-ink-muted">— clients with activity in {periodName}</span>}{reportType !== 'ALL' && (<button onClick={() => setReportType('ALL')} className="ml-1 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">{TYPE_LABEL[reportType]} <X className="w-3 h-3" /></button>)}</h3>
+          <div className="relative"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-muted" /><input value={reportSearch} onChange={(e) => setReportSearch(e.target.value)} placeholder="Search client…" className="h-9 pl-8 pr-3 w-56 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand" /></div>
         </div>
-
         <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[1040px]">
-              <thead className="bg-ink-bg">
-                <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
-                  <th className="px-5 py-3">Client Name</th>
-                  <th className="px-5 py-3">Business Type</th>
-                  <th className="px-5 py-3">Contract Value</th>
-                  <th className="px-5 py-3 text-green-600">Paid Amount</th>
-                  <th className="px-5 py-3 text-red-500">Pending Amount</th>
-                  <th className="px-5 py-3">Collection</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3">Work Dates</th>
-                </tr>
-              </thead>
+              <thead className="bg-ink-bg"><tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold"><th className="px-5 py-3">Client Name</th><th className="px-5 py-3">Business Type</th><th className="px-5 py-3">Contract Value</th><th className="px-5 py-3 text-green-600">Paid Amount</th><th className="px-5 py-3 text-red-500">Pending Amount</th><th className="px-5 py-3">Collection</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Work Dates</th></tr></thead>
               <tbody>
-                {rows.length === 0 && (
-                  <tr><td colSpan={8} className="px-5 py-10 text-center text-ink-muted">No clients to show.</td></tr>
-                )}
+                {rows.length === 0 && (<tr><td colSpan={8} className="px-5 py-10 text-center text-ink-muted">No clients to show.</td></tr>)}
                 {rows.map((c: any, i: number) => (
-                  <tr
-                    key={c.id}
-                    onClick={() => onOpenCustomer(c.id)}
-                    className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up"
-                    style={{ animationDelay: `${Math.min(i, 15) * 30}ms` }}
-                  >
-                    <td className="px-5 py-3 font-medium text-ink">{c.name}</td>
-                    <td className="px-5 py-3"><TypeBadge type={c._type} /></td>
+                  <tr key={c.id} onClick={() => onOpenCustomer(c.id)} className="border-t border-ink-border hover:bg-brand-light/40 cursor-pointer transition-colors cp-fade-up" style={{ animationDelay: `${Math.min(i, 15) * 30}ms` }}>
+                    <td className="px-5 py-3 font-medium text-ink">{c.name}</td><td className="px-5 py-3"><TypeBadge type={c._type} /></td>
                     <td className="px-5 py-3 font-medium">{c._s.totalValue > 0 ? inr(c._s.totalValue) : <span className="text-ink-muted italic text-[12px]">Not set</span>}</td>
-                    <td className="px-5 py-3 text-green-600 font-medium">{inr(c._s.totalPaid)}</td>
-                    <td className="px-5 py-3 text-red-500 font-medium">{inr(c._s.pending)}</td>
-                    <td className="px-5 py-3 w-36">
-                      <AnimatedBar pct={c._s.collectedPct} className={c._s.collectedPct >= 100 ? 'bg-green-500' : 'bg-amber-400'} />
-                      <div className="text-[11px] text-ink-muted mt-0.5">{c._s.collectedPct.toFixed(0)}%</div>
-                    </td>
-                    <td className="px-5 py-3"><PayStatusBadge status={c._s.payStatus} /></td>
-                    <td className="px-5 py-3"><WorkDates start={c._s.startDate} end={c._s.endDate} done={c._s.workDone} /></td>
+                    <td className="px-5 py-3 text-green-600 font-medium">{inr(c._s.totalPaid)}</td><td className="px-5 py-3 text-red-500 font-medium">{inr(c._s.pending)}</td>
+                    <td className="px-5 py-3 w-36"><AnimatedBar pct={c._s.collectedPct} className={c._s.collectedPct >= 100 ? 'bg-green-500' : 'bg-amber-400'} /><div className="text-[11px] text-ink-muted mt-0.5">{c._s.collectedPct.toFixed(0)}%</div></td>
+                    <td className="px-5 py-3"><PayStatusBadge status={c._s.payStatus} /></td><td className="px-5 py-3"><WorkDates start={c._s.startDate} end={c._s.endDate} done={c._s.workDone} /></td>
                   </tr>
                 ))}
               </tbody>
-              {rows.length > 0 && (
-                <tfoot className="bg-ink-bg border-t border-ink-border font-semibold text-[13px]">
-                  <tr>
-                    <td className="px-5 py-3" colSpan={2}>Total ({rows.length} clients)</td>
-                    <td className="px-5 py-3">{inr(rows.reduce((a, r) => a + r._s.totalValue, 0))}</td>
-                    <td className="px-5 py-3 text-green-600">{inr(rows.reduce((a, r) => a + r._s.totalPaid, 0))}</td>
-                    <td className="px-5 py-3 text-red-500">{inr(rows.reduce((a, r) => a + r._s.pending, 0))}</td>
-                    <td className="px-5 py-3" colSpan={3}></td>
-                  </tr>
-                </tfoot>
-              )}
+              {rows.length > 0 && (<tfoot className="bg-ink-bg border-t border-ink-border font-semibold text-[13px]"><tr><td className="px-5 py-3" colSpan={2}>Total ({rows.length} clients)</td><td className="px-5 py-3">{inr(rows.reduce((a, r) => a + r._s.totalValue, 0))}</td><td className="px-5 py-3 text-green-600">{inr(rows.reduce((a, r) => a + r._s.totalPaid, 0))}</td><td className="px-5 py-3 text-red-500">{inr(rows.reduce((a, r) => a + r._s.pending, 0))}</td><td className="px-5 py-3" colSpan={3}></td></tr></tfoot>)}
             </table>
           </div>
         </div>
       </div>
 
-      {/* Expenses list */}
       <div>
-        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2">
-          <Receipt className="w-5 h-5 text-brand" /> Expenses — {periodName}
-          {reportType !== 'ALL' && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">{TYPE_LABEL[reportType]}</span>}
-          <span className="ml-auto text-[13px] font-semibold text-orange-600">{inr(visibleExpenses.reduce((a, e) => a + e.amount, 0))}</span>
-        </h3>
+        <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2"><Receipt className="w-5 h-5 text-brand" /> Expenses — {periodName} {reportType !== 'ALL' && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">{TYPE_LABEL[reportType]}</span>}<span className="ml-auto text-[13px] font-semibold text-orange-600">{inr(periodExpenseListFiltered.reduce((a, e) => a + e.amount, 0))}</span></h3>
         <div className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[760px]">
-              <thead className="bg-ink-bg">
-                <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
-                  <th className="px-5 py-3">Date</th>
-                  <th className="px-5 py-3">Business</th>
-                  <th className="px-5 py-3">Reason</th>
-                  <th className="px-5 py-3">Added By</th>
-                  <th className="px-5 py-3 text-right">Amount</th>
-                  <th className="px-5 py-3"></th>
-                </tr>
-              </thead>
+              <thead className="bg-ink-bg"><tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold"><th className="px-5 py-3">Date</th><th className="px-5 py-3">Business</th><th className="px-5 py-3">Reason</th><th className="px-5 py-3">Added By</th><th className="px-5 py-3 text-right">Amount</th><th className="px-5 py-3"></th></tr></thead>
               <tbody>
-                {visibleExpenses.length === 0 && (
-                  <tr><td colSpan={6} className="px-5 py-10 text-center text-ink-muted">No expenses for {periodName}. Use <b>Add Expense</b> at the top.</td></tr>
-                )}
-                {visibleExpenses.map((e, i) => (
+                {periodExpenseListFiltered.length === 0 && (<tr><td colSpan={6} className="px-5 py-10 text-center text-ink-muted">No expenses for {periodName}. Use <b>Add Expense</b> at the top.</td></tr>)}
+                {periodExpenseListFiltered.map((e, i) => (
                   <tr key={e.id} className="border-t border-ink-border hover:bg-gray-50 transition-colors cp-fade-up" style={{ animationDelay: `${Math.min(i, 15) * 30}ms` }}>
-                    <td className="px-5 py-3 text-ink-muted whitespace-nowrap">{e.date ? fmtDate(e.date) : '—'}</td>
-                    <td className="px-5 py-3"><TypeBadge type={e.businessType} /></td>
-                    <td className="px-5 py-3 text-ink">{e.reason}</td>
-                    <td className="px-5 py-3 text-ink-muted">{e.by || '—'}</td>
-                    <td className="px-5 py-3 text-right font-semibold text-orange-600 whitespace-nowrap">{inr(e.amount)}</td>
-                    <td className="px-5 py-3 text-right whitespace-nowrap">
-                      <button onClick={() => setEditingExpense(e)} title="Edit expense" className="w-8 h-8 rounded-md text-ink-muted hover:text-brand hover:bg-brand-light transition-colors">
-                        <Edit2 className="w-4 h-4 mx-auto" />
-                      </button>
-                      <button onClick={() => removeExpense(e)} disabled={deletingId === e.id} title="Delete expense" className="w-8 h-8 rounded-md text-ink-muted hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40">
-                        <Trash2 className="w-4 h-4 mx-auto" />
-                      </button>
-                    </td>
+                    <td className="px-5 py-3 text-ink-muted whitespace-nowrap">{e.date ? fmtDate(e.date) : '—'}</td><td className="px-5 py-3"><TypeBadge type={e.businessType} /></td>
+                    <td className="px-5 py-3 text-ink">{e.reason}</td><td className="px-5 py-3 text-ink-muted">{e.by || '—'}</td><td className="px-5 py-3 text-right font-semibold text-orange-600 whitespace-nowrap">{inr(e.amount)}</td>
+                    <td className="px-5 py-3 text-right whitespace-nowrap"><button onClick={() => setEditingExpense(e)} title="Edit expense" className="w-8 h-8 rounded-md text-ink-muted hover:text-brand hover:bg-brand-light transition-colors"><Edit2 className="w-4 h-4 mx-auto" /></button><button onClick={() => removeExpense(e)} disabled={deletingId === e.id} title="Delete expense" className="w-8 h-8 rounded-md text-ink-muted hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40"><Trash2 className="w-4 h-4 mx-auto" /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -1429,113 +1068,51 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
   );
 }
 
-// ═════════════════════════════════════════════════════════════
-//  Create Modal
-// ═════════════════════════════════════════════════════════════
 function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [company, setCompany] = useState('');
-  const [businessType, setBusinessType] = useState<BusinessType>('BUSINESS_SOLUTION');
-  const [services, setServices] = useState<string[]>([]);
-  const [contractValue, setContractValue] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [email, setEmail] = useState(''); const [company, setCompany] = useState('');
+  const [businessType, setBusinessType] = useState<BusinessType>('BUSINESS_SOLUTION'); const [services, setServices] = useState<string[]>([]);
+  const [contractValue, setContractValue] = useState(''); const [startDate, setStartDate] = useState(''); const [endDate, setEndDate] = useState('');
+  const [submitting, setSubmitting] = useState(false); const [error, setError] = useState('');
 
   const submit = async () => {
-    setError('');
-    if (name.trim().length < 2) { setError('Name must be at least 2 characters'); return; }
-    const value = Number(contractValue);
-    if (contractValue && (!value || value < 0)) { setError('Contract value must be a positive number'); return; }
+    setError(''); if (name.trim().length < 2) { setError('Name must be at least 2 characters'); return; }
+    const value = Number(contractValue); if (contractValue && (!value || value < 0)) { setError('Contract value must be a positive number'); return; }
     if (startDate && endDate && endDate < startDate) { setError('Work end date cannot be before the start date'); return; }
     setSubmitting(true);
     try {
-      await customersService.create({
-        name: name.trim(),
-        phone: phone.trim() || undefined,
-        email: email.trim() || undefined,
-        company: company.trim() || undefined,
-        businessType,
-        serviceType: services.length ? joinServices(services) : undefined,
-        completedSteps: [
-          ...(value > 0 ? [`${TOTAL_KEY}${value}`] : []),
-          ...(startDate ? [`${START_KEY}${startDate}`] : []),
-          ...(endDate ? [`${END_KEY}${endDate}`] : []),
-        ],
-      } as any);
+      await customersService.create({ name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, company: company.trim() || undefined, businessType, serviceType: services.length ? joinServices(services) : undefined, completedSteps: [...(value > 0 ? [`${TOTAL_KEY}${value}`] : []), ...(startDate ? [`${START_KEY}${startDate}`] : []), ...(endDate ? [`${END_KEY}${endDate}`] : [])] } as any);
       onSuccess();
-    } catch (e: any) {
-      setError(e?.response?.data?.message || 'Failed to create customer');
-    } finally { setSubmitting(false); }
+    } catch (e: any) { setError(e?.response?.data?.message || 'Failed to create customer'); } finally { setSubmitting(false); }
   };
-
   const input = 'w-full h-10 px-3 border border-ink-border rounded-md text-[14px] focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all';
 
   return (
     <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4 cp-fade" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-2xl max-w-[520px] w-full cp-zoom-in" onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-3.5 border-b border-ink-border flex items-center justify-between">
-          <h2 className="text-[16px] font-semibold text-ink">New Customer</h2>
-          <button onClick={onClose} className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light"><X className="w-4 h-4 mx-auto" /></button>
-        </div>
+        <div className="px-5 py-3.5 border-b border-ink-border flex items-center justify-between"><h2 className="text-[16px] font-semibold text-ink">New Customer</h2><button onClick={onClose} className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light"><X className="w-4 h-4 mx-auto" /></button></div>
         <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
           <div><label className="block text-[13px] text-ink-muted mb-1.5">Name *</label><input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={input} /></div>
-          <div className="grid grid-cols-2 gap-3">
-            <div><label className="block text-[13px] text-ink-muted mb-1.5">Phone</label><input value={phone} onChange={(e) => setPhone(e.target.value)} className={input} /></div>
-            <div><label className="block text-[13px] text-ink-muted mb-1.5">Email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></div>
-          </div>
+          <div className="grid grid-cols-2 gap-3"><div><label className="block text-[13px] text-ink-muted mb-1.5">Phone</label><input value={phone} onChange={(e) => setPhone(e.target.value)} className={input} /></div><div><label className="block text-[13px] text-ink-muted mb-1.5">Email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></div></div>
           <div><label className="block text-[13px] text-ink-muted mb-1.5">Company</label><input value={company} onChange={(e) => setCompany(e.target.value)} className={input} /></div>
-
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[13px] text-ink-muted mb-1.5">Business Type</label>
-              <select value={businessType} onChange={(e) => { setBusinessType(e.target.value as BusinessType); setServices([]); }} className={cn(input, 'bg-white')}>
-                {BUSINESS_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[13px] text-ink-muted mb-1.5">Contract Value (₹)</label>
-              <input type="number" min={0} value={contractValue} onChange={(e) => setContractValue(e.target.value)} placeholder="Optional" className={input} />
-            </div>
+            <div><label className="block text-[13px] text-ink-muted mb-1.5">Business Type</label><select value={businessType} onChange={(e) => { setBusinessType(e.target.value as BusinessType); setServices([]); }} className={cn(input, 'bg-white')}>{BUSINESS_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</select></div>
+            <div><label className="block text-[13px] text-ink-muted mb-1.5">Contract Value (₹)</label><input type="number" min={0} value={contractValue} onChange={(e) => setContractValue(e.target.value)} placeholder="Optional" className={input} /></div>
           </div>
-
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[13px] text-ink-muted mb-1.5">Work Start Date</label>
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={input} />
-            </div>
-            <div>
-              <label className="block text-[13px] text-ink-muted mb-1.5">Work End Date</label>
-              <input type="date" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} className={input} />
-            </div>
+            <div><label className="block text-[13px] text-ink-muted mb-1.5">Work Start Date</label><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={input} /></div>
+            <div><label className="block text-[13px] text-ink-muted mb-1.5">Work End Date</label><input type="date" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} className={input} /></div>
           </div>
-
           {(SERVICE_CATALOG[businessType] || []).length > 0 && (
-            <div key={businessType} className="cp-fade-up">
-              <label className="block text-[13px] text-ink-muted mb-1.5">Services Required <span className="text-[11.5px]">(select one or more)</span></label>
-              <div className="border border-ink-border rounded-lg p-3 bg-ink-bg/40">
-                <ServicePicker type={businessType} value={services} onChange={setServices} />
-              </div>
-            </div>
+            <div key={businessType} className="cp-fade-up"><label className="block text-[13px] text-ink-muted mb-1.5">Services Required <span className="text-[11.5px]">(select one or more)</span></label><div className="border border-ink-border rounded-lg p-3 bg-ink-bg/40"><ServicePicker type={businessType} value={services} onChange={setServices} /></div></div>
           )}
-
           {error && <div className="text-[13px] text-danger bg-red-50 border border-red-200 rounded-md px-3 py-2 cp-shake">{error}</div>}
         </div>
-        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border">
-          <button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button>
-          <button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Creating…' : 'Create'}</button>
-        </div>
+        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border"><button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button><button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Creating…' : 'Create'}</button></div>
       </div>
     </div>
   );
 }
 
-// ═════════════════════════════════════════════════════════════
-//  Customer Drawer
-// ═════════════════════════════════════════════════════════════
 function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string; onClose: () => void; onDelete?: (id: string, name: string) => void }) {
   const qc = useQueryClient();
   const [assignModalOpen, setAssignModalOpen] = useState(false);
@@ -1549,7 +1126,6 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
   const [profileDraft, setProfileDraft] = useState({ name: '', phone: '', email: '', company: '', address: '' });
   const [profileError, setProfileError] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
-
   const [editingTotal, setEditingTotal] = useState(false);
   const [totalValueInput, setTotalValueInput] = useState('');
   const [stepPayments, setStepPayments] = useState<Record<string, string>>({});
@@ -1557,216 +1133,108 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
   const [stepError, setStepError] = useState<{ step: string; msg: string } | null>(null);
   const [localSteps, setLocalSteps] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
-  const [payDate, setPayDate] = useState(todayISO()); // date saved with new payments
+  const [payDate, setPayDate] = useState(todayISO());
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['customer', customerId],
-    queryFn: () => customersService.get(customerId),
-  });
+  const { data, isLoading, isError } = useQuery({ queryKey: ['customer', customerId], queryFn: () => customersService.get(customerId) });
+  const { data: worksData } = useQuery({ queryKey: ['customer-works', customerId], queryFn: () => tasksService.list({ pageSize: 50 } as any) });
 
-  const { data: worksData, isLoading: worksLoading } = useQuery({
-    queryKey: ['customer-works', customerId],
-    queryFn: () => tasksService.list({ pageSize: 50 } as any),
-  });
-
-  useEffect(() => {
-    if (data) setLocalSteps((data as any).completedSteps || []);
-  }, [data]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2500);
-    return () => clearTimeout(t);
-  }, [toast]);
+  useEffect(() => { if (data) setLocalSteps((data as any).completedSteps || []); }, [data]);
+  useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t); }, [toast]);
 
   const c: any = data;
   const currentBusinessType = typeOf(c);
   const workflowSteps = WORKFLOWS[currentBusinessType];
   const wf = parseWorkflowData(localSteps, currentBusinessType, c?.serviceType);
-  const customerWorks = (((worksData as any)?.data || worksData || []) as any[]).filter((t: any) => t.customerId === customerId);
 
-  // ── persistence ──
   const saveSteps = async (newSteps: string[], successMsg?: string) => {
-    const prev = localSteps;
-    setLocalSteps(newSteps); // optimistic
+    const prev = localSteps; setLocalSteps(newSteps);
     try {
       await customersService.update(customerId, { completedSteps: newSteps } as any);
       qc.invalidateQueries({ queryKey: ['customer', customerId] });
-      qc.invalidateQueries({ queryKey: ['customers'] }); // refreshes list + admin report
+      qc.invalidateQueries({ queryKey: ['customers'] });
       if (successMsg) setToast(successMsg);
       return true;
-    } catch (e: any) {
-      setLocalSteps(prev);
-      setToast(e?.response?.data?.message || 'Could not save. Please try again.');
-      return false;
-    }
+    } catch (e: any) { setLocalSteps(prev); setToast(e?.response?.data?.message || 'Could not save.'); return false; }
   };
 
-  /** Package mode: tick / untick one work step for one service */
   const toggleSvcStep = async (svc: string, step: string) => {
-    const key = svcStepKey(svc, step);
-    const done = !!wf.svcDone[key];
-    let next = [...localSteps];
-    if (done) {
-      next = next.filter((x) => x !== key);
-      if (next.includes(step)) {
-        // older data: the step was ticked for the whole customer → keep it for the other services only
-        next = next.filter((x) => x !== step);
-        wf.services.filter((o) => o !== svc).forEach((o) => { const k = svcStepKey(o, step); if (!next.includes(k)) next.push(k); });
-      }
-    } else {
-      next.push(key);
-    }
-    setBusyStep(key);
-    await saveSteps(next, `${svc}: ${step} ${done ? 'marked not done' : 'done'}`);
-    setBusyStep(null);
+    const key = svcStepKey(svc, step); const done = !!wf.svcDone[key]; let next = [...localSteps];
+    if (done) { next = next.filter((x) => x !== key); if (next.includes(step)) { next = next.filter((x) => x !== step); wf.services.filter((o) => o !== svc).forEach((o) => { const k = svcStepKey(o, step); if (!next.includes(k)) next.push(k); }); } } else { next.push(key); }
+    setBusyStep(key); await saveSteps(next, `${svc}: ${step} ${done ? 'marked not done' : 'done'}`); setBusyStep(null);
   };
 
   const withoutStep = (steps: string[], step: string) => steps.filter((s) => s !== step && !s.startsWith(`${step}|`));
-
-  /** Pending balance if this step's own recorded amount is ignored (so you can re-enter a step's payment). */
   const pendingExcluding = (step: string) => Math.max(0, wf.totalValue - (wf.totalPaid - (wf.stepMap[step]?.amount || 0)));
 
   const recordPayment = async (step: string, amount: number) => {
     setStepError(null);
     if (!amount || amount <= 0) { setStepError({ step, msg: 'Enter a valid amount.' }); return; }
-    if (wf.totalValue > 0 && amount > pendingExcluding(step)) {
-      setStepError({ step, msg: `Amount is more than the pending balance (${inr(pendingExcluding(step))}).` });
-      return;
-    }
+    if (wf.totalValue > 0 && amount > pendingExcluding(step)) { setStepError({ step, msg: `Amount is more than the pending balance (${inr(pendingExcluding(step))}).` }); return; }
     setBusyStep(step);
-    const ok = await saveSteps([...withoutStep(localSteps, step), `${step}|${amount}|${payDate || todayISO()}`], `${step}: ${inr(amount)} recorded (${fmtDate(payDate || todayISO())})`);
+    const ok = await saveSteps([...withoutStep(localSteps, step), `${step}|${amount}|${payDate || todayISO()}`], `${step}: ${inr(amount)} recorded`);
     if (ok) setStepPayments((p) => ({ ...p, [step]: '' }));
     setBusyStep(null);
   };
 
   const onStepClick = async (step: string) => {
-    setStepError(null);
-    const info = wf.stepMap[step];
-
-    // Un-complete a step
-    if (info?.completed) {
-      if (info.amount && !window.confirm(`Remove the ${inr(info.amount)} payment recorded for "${step}"?`)) return;
-      setBusyStep(step);
-      await saveSteps(withoutStep(localSteps, step), `${step} marked as not done`);
-      setBusyStep(null);
-      return;
-    }
-
+    setStepError(null); const info = wf.stepMap[step];
+    if (info?.completed) { if (info.amount && !window.confirm(`Remove the ${inr(info.amount)} payment recorded for "${step}"?`)) return; setBusyStep(step); await saveSteps(withoutStep(localSteps, step), `${step} marked as not done`); setBusyStep(null); return; }
     if (isPaymentStep(step)) {
-      // Balance Payment → automatically settle the whole pending amount
       if (isBalanceStep(step)) {
         if (wf.totalValue <= 0) { setStepError({ step, msg: 'Set the Total Contract Value first.' }); return; }
         const remaining = pendingExcluding(step);
-        if (remaining <= 0) {
-          setBusyStep(step);
-          await saveSteps([...withoutStep(localSteps, step), step], 'Already fully paid — step completed');
-          setBusyStep(null);
-          return;
-        }
-        await recordPayment(step, remaining);
-        return;
+        if (remaining <= 0) { setBusyStep(step); await saveSteps([...withoutStep(localSteps, step), step], 'Already fully paid'); setBusyStep(null); return; }
+        await recordPayment(step, remaining); return;
       }
-      // Other payment steps need an amount
-      const typed = Number(stepPayments[step]);
-      if (typed > 0) { await recordPayment(step, typed); return; }
-      setStepError({ step, msg: 'Enter the amount received, then press Add.' });
-      return;
+      const typed = Number(stepPayments[step]); if (typed > 0) { await recordPayment(step, typed); return; }
+      setStepError({ step, msg: 'Enter the amount received, then press Add.' }); return;
     }
-
-    setBusyStep(step);
-    await saveSteps([...localSteps, step], `${step} completed`);
-    setBusyStep(null);
+    setBusyStep(step); await saveSteps([...localSteps, step], `${step} completed`); setBusyStep(null);
   };
 
   const saveTotalValue = async () => {
     const v = Number(totalValueInput);
     if (!v || v <= 0) { setStepError({ step: '__total', msg: 'Enter a valid contract value.' }); return; }
     if (v < wf.totalPaid) { setStepError({ step: '__total', msg: `Contract value cannot be less than already collected (${inr(wf.totalPaid)}).` }); return; }
-    setStepError(null);
-    setBusyStep('__total');
+    setStepError(null); setBusyStep('__total');
     const ok = await saveSteps([...localSteps.filter((s) => !s.startsWith(TOTAL_KEY)), `${TOTAL_KEY}${v}`], 'Contract value saved');
-    if (ok) { setTotalValueInput(''); setEditingTotal(false); }
-    setBusyStep(null);
+    if (ok) { setTotalValueInput(''); setEditingTotal(false); } setBusyStep(null);
   };
 
   const saveWorkDate = async (key: string, value: string) => {
-    const nextStart = key === START_KEY ? value : wf.startDate;
-    const nextEnd = key === END_KEY ? value : wf.endDate;
+    const nextStart = key === START_KEY ? value : wf.startDate; const nextEnd = key === END_KEY ? value : wf.endDate;
     if (nextStart && nextEnd && nextEnd < nextStart) { setStepError({ step: '__dates', msg: 'Work end date cannot be before the start date.' }); return; }
-    setStepError(null);
-    const label = key === START_KEY ? 'Work start date' : 'Work end date';
+    setStepError(null); const label = key === START_KEY ? 'Work start date' : 'Work end date';
     await saveSteps([...localSteps.filter((s) => !s.startsWith(key)), ...(value ? [`${key}${value}`] : [])], value ? `${label} saved` : `${label} cleared`);
   };
 
   const saveServices = async () => {
     setSavingSvc(true);
-    try {
-      await customersService.update(customerId, { serviceType: joinServices(svcDraft) } as any);
-      qc.invalidateQueries({ queryKey: ['customer', customerId] });
-      qc.invalidateQueries({ queryKey: ['customers'] });
-      setEditingServices(false);
-      setToast('Services saved');
-    } catch { setToast('Could not save services'); } finally { setSavingSvc(false); }
+    try { await customersService.update(customerId, { serviceType: joinServices(svcDraft) } as any); qc.invalidateQueries({ queryKey: ['customer', customerId] }); qc.invalidateQueries({ queryKey: ['customers'] }); setEditingServices(false); setToast('Services saved'); } catch { setToast('Could not save services'); } finally { setSavingSvc(false); }
   };
 
-  const startEditProfile = () => {
-    setProfileDraft({ name: c?.name ?? '', phone: c?.phone ?? '', email: c?.email ?? '', company: c?.company ?? '', address: (c as any)?.address ?? '' });
-    setProfileError('');
-    setEditingProfile(true);
-  };
-
+  const startEditProfile = () => { setProfileDraft({ name: c?.name ?? '', phone: c?.phone ?? '', email: c?.email ?? '', company: c?.company ?? '', address: (c as any)?.address ?? '' }); setProfileError(''); setEditingProfile(true); };
   const saveProfile = async () => {
     const d = { name: profileDraft.name.trim(), phone: profileDraft.phone.trim(), email: profileDraft.email.trim(), company: profileDraft.company.trim(), address: profileDraft.address.trim() };
     if (d.name.length < 2) { setProfileError('Name must be at least 2 characters.'); return; }
     if (d.phone && (d.phone.length < 6 || d.phone.length > 20)) { setProfileError('Phone number must be 6 to 20 characters.'); return; }
     if (d.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { setProfileError('Please enter a valid email address.'); return; }
-    setSavingProfile(true);
-    setProfileError('');
-    try {
-      await customersService.update(customerId, d as any);
-      qc.invalidateQueries({ queryKey: ['customer', customerId] });
-      qc.invalidateQueries({ queryKey: ['customers'] });
-      setEditingProfile(false);
-      setToast('Customer details saved');
-    } catch (e: any) {
-      setProfileError(e?.response?.data?.error?.message || e?.response?.data?.message || 'Could not save details. Please try again.');
-    } finally {
-      setSavingProfile(false);
-    }
+    setSavingProfile(true); setProfileError('');
+    try { await customersService.update(customerId, d as any); qc.invalidateQueries({ queryKey: ['customer', customerId] }); qc.invalidateQueries({ queryKey: ['customers'] }); setEditingProfile(false); setToast('Customer details saved'); } catch (e: any) { setProfileError(e?.response?.data?.error?.message || e?.response?.data?.message || 'Could not save details.'); } finally { setSavingProfile(false); }
   };
 
-  const saveNote = async () => {
-    setSavingNote(true);
-    try {
-      await customersService.update(customerId, { notes: noteText });
-      qc.invalidateQueries({ queryKey: ['customer', customerId] });
-      setIsEditingNote(false);
-      setToast('Notes saved');
-    } catch { setToast('Could not save notes'); } finally { setSavingNote(false); }
-  };
+  const saveNote = async () => { setSavingNote(true); try { await customersService.update(customerId, { notes: noteText }); qc.invalidateQueries({ queryKey: ['customer', customerId] }); setIsEditingNote(false); setToast('Notes saved'); } catch { setToast('Could not save notes'); } finally { setSavingNote(false); } };
 
-  const stepDoneAll = (st: string) =>
-    wf.isPackage && !isPaymentStep(st) ? wf.services.every((svc) => wf.svcDone[svcStepKey(svc, st)]) : !!wf.stepMap[st]?.completed;
+  const stepDoneAll = (st: string) => wf.isPackage && !isPaymentStep(st) ? wf.services.every((svc) => wf.svcDone[svcStepKey(svc, st)]) : !!wf.stepMap[st]?.completed;
   const firstOpenIdx = workflowSteps.findIndex((s) => !stepDoneAll(s));
-  const firstWorkStep = workflowSteps.find((s) => !isPaymentStep(s));
 
   return (
     <>
       <div className="fixed inset-0 bg-black/30 z-40 cp-fade" onClick={onClose} />
       <aside className="fixed top-0 right-0 bottom-0 z-50 w-full max-w-[660px] bg-ink-bg shadow-2xl flex flex-col overflow-y-auto cp-slide-in">
         <div className="bg-white border-b border-ink-border px-5 py-3 flex items-center justify-between sticky top-0 z-10">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-brand/10 text-brand flex items-center justify-center shrink-0"><User className="w-4 h-4" /></div>
-            <h2 className="text-base font-semibold text-ink truncate">{c?.name || 'Customer'}</h2>
-            {c && <TypeBadge type={currentBusinessType} />}
-          </div>
+          <div className="flex items-center gap-2 min-w-0"><div className="w-8 h-8 rounded-full bg-brand/10 text-brand flex items-center justify-center shrink-0"><User className="w-4 h-4" /></div><h2 className="text-base font-semibold text-ink truncate">{c?.name || 'Customer'}</h2>{c && <TypeBadge type={currentBusinessType} />}</div>
           <button onClick={onClose} className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light"><X className="w-4 h-4 mx-auto" /></button>
         </div>
 
@@ -1775,42 +1243,18 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
 
         {c && (
           <div className="p-5 space-y-4">
-            {/* ── Profile ── */}
             <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[13px] font-semibold text-ink flex items-center gap-1.5"><User className="w-4 h-4 text-brand" /> Customer Details</span>
-                {!editingProfile && (
-                  <button onClick={startEditProfile} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium">
-                    <Edit2 className="w-3 h-3" /> Edit
-                  </button>
-                )}
-              </div>
+              <div className="flex items-center justify-between mb-3"><span className="text-[13px] font-semibold text-ink flex items-center gap-1.5"><User className="w-4 h-4 text-brand" /> Customer Details</span>{!editingProfile && (<button onClick={startEditProfile} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium"><Edit2 className="w-3 h-3" /> Edit</button>)}</div>
               {editingProfile && (
                 <div className="space-y-3 mb-4 cp-fade">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {([
-                      ['name', 'Name *', 'text'],
-                      ['phone', 'Phone', 'tel'],
-                      ['email', 'Email', 'email'],
-                      ['company', 'Company', 'text'],
-                    ] as const).map(([k, label, type]) => (
-                      <div key={k}>
-                        <label className="block text-[12px] text-ink-muted mb-1">{label}</label>
-                        <input type={type} value={profileDraft[k]} onChange={(e) => setProfileDraft({ ...profileDraft, [k]: e.target.value })}
-                          className="w-full px-3 py-2 text-[13.5px] border border-ink-border rounded-md focus:outline-none focus:border-brand" />
-                      </div>
+                    {([['name', 'Name *', 'text'], ['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['company', 'Company', 'text']] as const).map(([k, label, type]) => (
+                      <div key={k}><label className="block text-[12px] text-ink-muted mb-1">{label}</label><input type={type} value={profileDraft[k]} onChange={(e) => setProfileDraft({ ...profileDraft, [k]: e.target.value })} className="w-full px-3 py-2 text-[13.5px] border border-ink-border rounded-md focus:outline-none focus:border-brand" /></div>
                     ))}
                   </div>
-                  <div>
-                    <label className="block text-[12px] text-ink-muted mb-1">Address</label>
-                    <textarea rows={2} value={profileDraft.address} onChange={(e) => setProfileDraft({ ...profileDraft, address: e.target.value })}
-                      className="w-full px-3 py-2 text-[13.5px] border border-ink-border rounded-md focus:outline-none focus:border-brand" />
-                  </div>
+                  <div><label className="block text-[12px] text-ink-muted mb-1">Address</label><textarea rows={2} value={profileDraft.address} onChange={(e) => setProfileDraft({ ...profileDraft, address: e.target.value })} className="w-full px-3 py-2 text-[13.5px] border border-ink-border rounded-md focus:outline-none focus:border-brand" /></div>
                   {profileError && <div className="text-[12.5px] text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">{profileError}</div>}
-                  <div className="flex justify-end gap-2">
-                    <button onClick={() => setEditingProfile(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
-                    <button onClick={saveProfile} disabled={savingProfile} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingProfile ? 'Saving…' : 'Save Details'}</button>
-                  </div>
+                  <div className="flex justify-end gap-2"><button onClick={() => setEditingProfile(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button><button onClick={saveProfile} disabled={savingProfile} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingProfile ? 'Saving…' : 'Save Details'}</button></div>
                 </div>
               )}
               <div className={`grid grid-cols-[120px_1fr] gap-y-2 text-[13.5px] ${editingProfile ? 'hidden' : ''}`}>
@@ -1823,260 +1267,72 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
                 <span className="text-ink-muted">Created</span><span className="text-ink">{fmtDate(c.createdAt)}</span>
               </div>
 
-              {/* Services */}
               <div className="mt-4 pt-4 border-t border-ink-border">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[13px] font-semibold text-ink flex items-center gap-1.5"><Briefcase className="w-4 h-4 text-brand" /> Services</span>
-                  {!editingServices && (
-                    <button onClick={() => { setSvcDraft(parseServices(c.serviceType)); setEditingServices(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium">
-                      <Edit2 className="w-3 h-3" /> {parseServices(c.serviceType).length ? 'Edit' : 'Add'}
-                    </button>
-                  )}
-                </div>
+                <div className="flex items-center justify-between mb-2"><span className="text-[13px] font-semibold text-ink flex items-center gap-1.5"><Briefcase className="w-4 h-4 text-brand" /> Services</span>{!editingServices && (<button onClick={() => { setSvcDraft(parseServices(c.serviceType)); setEditingServices(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium"><Edit2 className="w-3 h-3" /> {parseServices(c.serviceType).length ? 'Edit' : 'Add'}</button>)}</div>
                 {editingServices ? (
-                  <div className="space-y-3 cp-fade">
-                    <ServicePicker type={currentBusinessType} value={svcDraft} onChange={setSvcDraft} />
-                    <div className="flex justify-end gap-2">
-                      <button onClick={() => setEditingServices(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
-                      <button onClick={saveServices} disabled={savingSvc} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingSvc ? 'Saving…' : 'Save Services'}</button>
-                    </div>
-                  </div>
+                  <div className="space-y-3 cp-fade"><ServicePicker type={currentBusinessType} value={svcDraft} onChange={setSvcDraft} /><div className="flex justify-end gap-2"><button onClick={() => setEditingServices(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button><button onClick={saveServices} disabled={savingSvc} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingSvc ? 'Saving…' : 'Save Services'}</button></div></div>
                 ) : parseServices(c.serviceType).length ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {parseServices(c.serviceType).map((x) => (
-                      <span key={x} className="px-2.5 py-1 rounded-full bg-brand/10 text-brand text-[12px] font-medium cp-fade">{x}</span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[12.5px] text-ink-muted italic">No services selected.</p>
-                )}
+                  <div className="flex flex-wrap gap-1.5">{parseServices(c.serviceType).map((x) => (<span key={x} className="px-2.5 py-1 rounded-full bg-brand/10 text-brand text-[12px] font-medium cp-fade">{x}</span>))}</div>
+                ) : (<p className="text-[12.5px] text-ink-muted italic">No services selected.</p>)}
               </div>
             </section>
 
-            {/* ── Work schedule ── */}
             <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '30ms' }}>
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><CalendarDays className="w-4 h-4 text-brand" /> Work Schedule</h3>
-                <WorkDates start={wf.startDate} end={wf.endDate} done={wf.workDone} />
-              </div>
+              <div className="flex justify-between items-center mb-3"><h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><CalendarDays className="w-4 h-4 text-brand" /> Work Schedule</h3><WorkDates start={wf.startDate} end={wf.endDate} done={wf.workDone} /></div>
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[12px] text-ink-muted mb-1">Work Start Date</label>
-                  <input
-                    type="date"
-                    value={wf.startDate}
-                    onChange={(e) => saveWorkDate(START_KEY, e.target.value)}
-                    className="w-full h-9 px-2 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[12px] text-ink-muted mb-1">Work End Date</label>
-                  <input
-                    type="date"
-                    value={wf.endDate}
-                    min={wf.startDate || undefined}
-                    onChange={(e) => saveWorkDate(END_KEY, e.target.value)}
-                    className="w-full h-9 px-2 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand"
-                  />
-                </div>
+                <div><label className="block text-[12px] text-ink-muted mb-1">Work Start Date</label><input type="date" value={wf.startDate} onChange={(e) => saveWorkDate(START_KEY, e.target.value)} className="w-full h-9 px-2 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand" /></div>
+                <div><label className="block text-[12px] text-ink-muted mb-1">Work End Date</label><input type="date" value={wf.endDate} min={wf.startDate || undefined} onChange={(e) => saveWorkDate(END_KEY, e.target.value)} className="w-full h-9 px-2 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand" /></div>
               </div>
-              {wf.startDate && wf.endDate && (
-                <p className="text-[12px] text-ink-muted mt-2">Duration: <b className="text-ink">{daysBetween(wf.startDate, wf.endDate) + 1} days</b></p>
-              )}
+              {wf.startDate && wf.endDate && (<p className="text-[12px] text-ink-muted mt-2">Duration: <b className="text-ink">{daysBetween(wf.startDate, wf.endDate) + 1} days</b></p>)}
               {stepError?.step === '__dates' && <p className="text-[12px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
             </section>
 
-            {/* ── Workflow & Payments ── */}
             <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '60ms' }}>
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2">
-                  <Check className="w-4 h-4 text-brand" strokeWidth={3} /> Workflow Progress
-                </h3>
-                <span className="text-[12px] font-medium text-ink-muted">{wf.completedCount} / {wf.totalSteps} steps</span>
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-ink-border"><h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><Zap className="w-4 h-4 text-brand" /> Workflow & Payments</h3><div className="flex items-center gap-2 bg-gray-50 border border-ink-border rounded-md px-2 py-1"><span className="text-[12px] text-ink-muted">Pay Date:</span><input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="text-[12px] bg-transparent outline-none cursor-pointer" /></div></div>
+              <div className="mb-5 bg-ink-bg rounded-lg p-3 border border-ink-border">
+                <div className="flex items-center justify-between mb-1"><span className="text-[13px] font-medium text-ink">Total Project Value</span><span className="text-[15px] font-bold text-brand">{inr(wf.totalValue)}</span></div>
+                {editingTotal ? (<div className="flex items-center gap-2 mt-2"><input type="number" autoFocus value={totalValueInput} onChange={(e) => setTotalValueInput(e.target.value)} placeholder="e.g. 50000" className="flex-1 h-8 px-2 text-[13px] border border-brand rounded focus:outline-none" /><button onClick={saveTotalValue} disabled={busyStep === '__total'} className="h-8 px-3 bg-brand text-white text-[12px] font-medium rounded disabled:opacity-50">Save</button><button onClick={() => setEditingTotal(false)} className="h-8 px-3 border border-ink-border text-[12px] rounded hover:bg-gray-50">Cancel</button></div>) : (<button onClick={() => { setTotalValueInput(String(wf.totalValue || '')); setEditingTotal(true); }} className="text-[11.5px] text-brand hover:underline font-medium mt-1">Edit Value</button>)}
+                {stepError?.step === '__total' && <p className="text-[11.5px] text-red-500 mt-1 cp-shake">{stepError.msg}</p>}
               </div>
-              <AnimatedBar pct={(wf.completedCount / wf.totalSteps) * 100} height="h-2" className={wf.completedCount === wf.totalSteps ? 'bg-green-500' : 'bg-brand'} />
-
-              {/* Financial summary */}
-              <div className="grid grid-cols-3 gap-2 mt-4">
-                <div className="rounded-lg border border-gray-100 bg-gray-50 p-3">
-                  <div className="text-[11px] uppercase tracking-wide text-ink-muted flex items-center gap-1"><Wallet className="w-3 h-3" /> Contract Value</div>
-                  <Money value={wf.totalValue} className="block text-[16px] font-bold text-ink mt-0.5" />
-                </div>
-                <div className="rounded-lg border border-green-100 bg-green-50 p-3">
-                  <div className="text-[11px] uppercase tracking-wide text-green-700 flex items-center gap-1"><TrendingUp className="w-3 h-3" /> Collected</div>
-                  <Money value={wf.totalPaid} className="block text-[16px] font-bold text-green-600 mt-0.5" />
-                </div>
-                <div className={cn('rounded-lg border p-3 transition-colors', wf.totalValue > 0 && wf.pending === 0 ? 'border-green-100 bg-green-50' : 'border-red-100 bg-red-50')}>
-                  <div className={cn('text-[11px] uppercase tracking-wide flex items-center gap-1', wf.totalValue > 0 && wf.pending === 0 ? 'text-green-700' : 'text-red-600')}><Clock className="w-3 h-3" /> Pending</div>
-                  <Money value={wf.pending} className={cn('block text-[16px] font-bold mt-0.5', wf.totalValue > 0 && wf.pending === 0 ? 'text-green-600' : 'text-red-500')} />
-                </div>
-              </div>
-
-              {/* Edit total value */}
-              <div className="mt-4 pt-4 border-t border-ink-border">
-                {!editingTotal ? (
-                  <button onClick={() => { setEditingTotal(true); setTotalValueInput(wf.totalValue ? String(wf.totalValue) : ''); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium">
-                    <Edit2 className="w-3 h-3" /> {wf.totalValue > 0 ? 'Change Contract Value' : 'Set Contract Value'}
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2 cp-fade">
-                    <span className="text-[13px] text-ink-muted">Contract Value (₹):</span>
-                    <input type="number" min={0} autoFocus value={totalValueInput} onChange={(e) => setTotalValueInput(e.target.value)} className="w-32 h-9 px-2 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand" />
-                    <button onClick={saveTotalValue} disabled={busyStep === '__total'} className="h-9 px-3 text-[12.5px] bg-brand text-white rounded-md disabled:opacity-50">{busyStep === '__total' ? 'Saving…' : 'Save'}</button>
-                    <button onClick={() => setEditingTotal(false)} className="h-9 px-3 text-[12.5px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
-                  </div>
-                )}
-                {stepError?.step === '__total' && <p className="text-[12px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
-              </div>
-
-              {/* Steps list */}
-              <div className="mt-4 space-y-2">
+              <div className="space-y-3">
                 {workflowSteps.map((step, idx) => {
-                  const isPackageWork = wf.isPackage && !isPaymentStep(step);
-                  const done = stepDoneAll(step);
-                  const isFirstOpen = idx === firstOpenIdx;
-                  const info = wf.stepMap[step];
-                  
-                  if (isPackageWork) {
+                  const isPay = isPaymentStep(step); const isBal = isBalanceStep(step); const isDone = stepDoneAll(step); const isBusy = busyStep === step || busyStep === `SVC::${step}`; const isFirstOpen = idx === firstOpenIdx;
+                  if (wf.isPackage && !isPay) {
                     return (
-                      <div key={step} className={cn('rounded-lg border transition-colors', done ? 'border-green-100 bg-green-50/40' : 'border-ink-border bg-white')}>
-                        <div className="flex items-center justify-between px-3 py-2 border-b border-ink-border/50">
-                          <div className="flex items-center gap-2">
-                            {done ? <Check className="w-4 h-4 text-green-600" strokeWidth={3} /> : <div className="w-4 h-4 rounded border-2 border-gray-300" />}
-                            <span className={cn('text-[13px] font-semibold', done ? 'text-green-800' : 'text-ink')}>{step}</span>
-                          </div>
-                          <span className="text-[11px] text-ink-muted">{wf.svcProgress.filter((s: any) => wf.svcDone[svcStepKey(s.service, step)]).length} / {wf.services.length} services</span>
-                        </div>
-                        <div className="px-3 py-2 space-y-1.5">
-                          {wf.services.map((svc: string) => {
-                            const k = svcStepKey(svc, step);
-                            const svcIsDone = !!wf.svcDone[k];
-                            return (
-                              <button key={svc} onClick={() => toggleSvcStep(svc, step)} disabled={busyStep === k} className="w-full flex items-center justify-between text-left group">
-                                <div className="flex items-center gap-2">
-                                  {svcIsDone ? <Check className="w-3.5 h-3.5 text-green-600" strokeWidth={3} /> : <div className="w-3.5 h-3.5 rounded border border-gray-300 group-hover:border-brand" />}
-                                  <span className={cn('text-[12.5px]', svcIsDone ? 'text-ink-muted line-through' : 'text-ink')}>{svc}</span>
-                                </div>
-                                {busyStep === k && <div className="w-3 h-3 border-2 border-brand border-t-transparent rounded-full animate-spin" />}
-                              </button>
-                            );
-                          })}
-                        </div>
+                      <div key={step} className="border border-ink-border rounded-lg p-3 bg-white">
+                        <div className="flex items-center gap-2 mb-2"><div className={cn("w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold", isDone ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500")}>{isDone ? <Check className="w-3 h-3" /> : idx + 1}</div><span className="text-[13px] font-semibold text-ink">{step}</span></div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-7">{wf.services.map(svc => { const k = svcStepKey(svc, step); const sDone = wf.svcDone[k]; return (<label key={svc} className={cn("flex items-center gap-2 p-2 rounded border cursor-pointer transition-colors", sDone ? "bg-green-50 border-green-200" : "bg-gray-50 border-ink-border hover:bg-gray-100")}><input type="checkbox" checked={!!sDone} onChange={() => toggleSvcStep(svc, step)} disabled={isBusy} className="w-3.5 h-3.5 accent-brand" /><span className={cn("text-[12px]", sDone ? "text-green-700 font-medium" : "text-ink-muted")}>{svc}</span></label>); })}</div>
                       </div>
                     );
                   }
-
-                  if (isPaymentStep(step)) {
-                    return (
-                      <div key={step} className={cn('rounded-lg border transition-colors', done ? 'border-green-100 bg-green-50/40' : 'border-ink-border bg-white')}>
-                        <button onClick={() => onStepClick(step)} disabled={busyStep === step} className="w-full text-left px-3 py-2 flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            {done ? <Check className="w-4 h-4 text-green-600" strokeWidth={3} /> : <div className={cn('w-4 h-4 rounded border-2', isFirstOpen ? 'border-brand' : 'border-gray-300')} />}
-                            <div>
-                              <span className={cn('text-[13px] font-semibold block', done ? 'text-green-800' : 'text-ink')}>{step}</span>
-                              {done && info?.amount ? (
-                                <span className="text-[11.5px] text-green-700">Paid: {inr(info.amount)} {info.date && `on ${fmtDate(info.date)}`}</span>
-                              ) : (
-                                <span className="text-[11.5px] text-ink-muted">{isBalanceStep(step) ? 'Settle full remaining balance' : 'Record amount received'}</span>
-                              )}
-                            </div>
-                          </div>
-                          {busyStep === step && <div className="w-4 h-4 border-2 border-brand border-t-transparent rounded-full animate-spin" />}
-                        </button>
-                        {!done && !isBalanceStep(step) && (
-                          <div className="px-3 pb-2 flex items-center gap-2">
-                            <span className="text-[12px] text-ink-muted">₹</span>
-                            <input type="number" min={0} value={stepPayments[step] || ''} onChange={(e) => setStepPayments({ ...stepPayments, [step]: e.target.value })} placeholder="Amount" className="flex-1 h-8 px-2 border border-ink-border rounded-md text-[12.5px] focus:outline-none focus:border-brand" />
-                            <button onClick={() => onStepClick(step)} disabled={!stepPayments[step] || busyStep === step} className="h-8 px-3 text-[12px] bg-brand text-white rounded-md disabled:opacity-50">Add</button>
-                          </div>
-                        )}
-                        {!done && isBalanceStep(step) && wf.totalValue > 0 && wf.pending > 0 && (
-                          <div className="px-3 pb-2 text-[12px] text-ink-muted">Remaining: <b className="text-red-500">{inr(wf.pending)}</b></div>
-                        )}
-                        {stepError?.step === step && <p className="px-3 pb-2 text-[11.5px] text-red-500 cp-shake">{stepError.msg}</p>}
-                      </div>
-                    );
-                  }
-
                   return (
-                    <button key={step} onClick={() => onStepClick(step)} disabled={busyStep === step} className={cn('w-full text-left px-3 py-2 rounded-lg border transition-colors flex items-center justify-between', done ? 'border-green-100 bg-green-50/40' : 'border-ink-border bg-white hover:bg-gray-50')}>
-                      <div className="flex items-center gap-2">
-                        {done ? <Check className="w-4 h-4 text-green-600" strokeWidth={3} /> : <div className={cn('w-4 h-4 rounded border-2', isFirstOpen ? 'border-brand' : 'border-gray-300')} />}
-                        <span className={cn('text-[13px] font-semibold', done ? 'text-green-800' : 'text-ink')}>{step}</span>
+                    <div key={step} className={cn("border rounded-lg p-3 transition-colors", isDone ? "bg-green-50 border-green-200" : "bg-white border-ink-border")}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 flex-1">
+                          <button onClick={() => onStepClick(step)} disabled={isBusy} className={cn("mt-0.5 w-5 h-5 shrink-0 rounded flex items-center justify-center border transition-colors", isDone ? "bg-green-500 border-green-500 text-white" : isFirstOpen ? "border-brand ring-4 ring-brand/10" : "border-gray-300 hover:border-brand")}>{isBusy ? <RotateCcw className="w-3 h-3 animate-spin" /> : isDone ? <Check className="w-3.5 h-3.5" /> : null}</button>
+                          <div>
+                            <div className="flex items-center gap-2"><span className={cn("text-[13.5px] font-semibold", isDone ? "text-green-800" : "text-ink")}>{step}</span>{isDone && wf.stepMap[step]?.amount ? (<span className="px-2 py-0.5 rounded-full bg-green-200 text-green-900 text-[11px] font-bold">{inr(wf.stepMap[step].amount!)}</span>) : null}</div>
+                            {isDone && wf.stepMap[step]?.date && <p className="text-[11.5px] text-green-700/70 mt-0.5">Paid on {fmtDate(wf.stepMap[step].date)}</p>}
+                            {!isDone && isPay && !isBal && (<div className="mt-2 flex items-center gap-2"><input type="number" value={stepPayments[step] || ''} onChange={(e) => setStepPayments({ ...stepPayments, [step]: e.target.value })} placeholder={`Amount (₹)`} className="h-8 px-2 w-32 text-[12.5px] border border-ink-border rounded focus:outline-none focus:border-brand" /><button onClick={() => onStepClick(step)} disabled={isBusy || !stepPayments[step]} className="h-8 px-3 bg-brand text-white text-[12px] font-medium rounded hover:bg-brand-hover disabled:opacity-50">Add</button></div>)}
+                            {!isDone && isBal && (<button onClick={() => onStepClick(step)} disabled={isBusy} className="mt-2 h-8 px-3 bg-brand text-white text-[12px] font-medium rounded hover:bg-brand-hover disabled:opacity-50">Settle Balance ({inr(pendingExcluding(step))})</button>)}
+                            {stepError?.step === step && <p className="text-[11.5px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
+                          </div>
+                        </div>
                       </div>
-                      {busyStep === step && <div className="w-4 h-4 border-2 border-brand border-t-transparent rounded-full animate-spin" />}
-                    </button>
+                    </div>
                   );
                 })}
               </div>
-
-              {/* Payment date selector */}
-              <div className="mt-4 pt-4 border-t border-ink-border flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-ink-muted" />
-                <span className="text-[12px] text-ink-muted">Payment date:</span>
-                <input type="date" value={payDate} max={todayISO()} onChange={(e) => setPayDate(e.target.value)} className="h-8 px-2 border border-ink-border rounded-md text-[12px] focus:outline-none focus:border-brand" />
-              </div>
             </section>
 
-            {/* ── Tasks ── */}
-            {customerWorks.length > 0 && (
-              <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '90ms' }}>
-                <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2 mb-3"><FileText className="w-4 h-4 text-brand" /> Linked Works ({customerWorks.length})</h3>
-                <div className="space-y-2">
-                  {customerWorks.map((t: any) => (
-                    <div key={t.id} className="flex items-center justify-between p-2.5 rounded-md border border-ink-border bg-gray-50/50 text-[13px]">
-                      <span className="font-medium text-ink truncate pr-2">{t.title}</span>
-                      <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-bold uppercase', t.status === 'DONE' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700')}>{t.status}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* ── Notes ── */}
-            <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '120ms' }}>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[13px] font-semibold text-ink flex items-center gap-1.5"><FileText className="w-4 h-4 text-brand" /> Notes</span>
-                {!isEditingNote && (
-                  <button onClick={() => { setNoteText(c.notes || ''); setIsEditingNote(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium">
-                    <Edit2 className="w-3 h-3" /> {c.notes ? 'Edit' : 'Add'}
-                  </button>
-                )}
-              </div>
-              {isEditingNote ? (
-                <div className="space-y-2 cp-fade">
-                  <textarea value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={4} placeholder="Notes about this customer..." className="w-full px-3 py-2 border border-ink-border rounded-md text-[13.5px] resize-none focus:outline-none focus:border-brand" />
-                  <div className="flex justify-end gap-2">
-                    <button onClick={() => setIsEditingNote(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
-                    <button onClick={saveNote} disabled={savingNote} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingNote ? 'Saving…' : 'Save Notes'}</button>
-                  </div>
-                </div>
-              ) : c.notes ? (
-                <p className="text-[13.5px] text-ink whitespace-pre-wrap cp-fade">{c.notes}</p>
-              ) : (
-                <p className="text-[12.5px] text-ink-muted italic">No notes added.</p>
-              )}
+            <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '90ms' }}>
+              <div className="flex items-center justify-between mb-3"><h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><FileText className="w-4 h-4 text-brand" /> Notes</h3>{!isEditingNote && (<button onClick={() => { setNoteText(c.notes || ''); setIsEditingNote(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium"><Edit2 className="w-3 h-3" /> Edit</button>)}</div>
+              {isEditingNote ? (<div className="space-y-2 cp-fade"><textarea value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={3} className="w-full px-3 py-2 border border-ink-border rounded-md text-[13.5px] resize-none focus:outline-none focus:border-brand" placeholder="Add notes about this customer…" /><div className="flex justify-end gap-2"><button onClick={() => setIsEditingNote(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button><button onClick={saveNote} disabled={savingNote} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingNote ? 'Saving…' : 'Save'}</button></div></div>) : c.notes ? (<p className="text-[13.5px] text-ink whitespace-pre-wrap">{c.notes}</p>) : (<p className="text-[12.5px] text-ink-muted italic">No notes added.</p>)}
             </section>
-
-            {/* ── Delete button ── */}
-            {onDelete && (
-              <div className="pt-4 flex justify-center pb-8">
-                <button onClick={() => onDelete(customerId, c.name)} className="text-[12.5px] text-red-500 hover:text-red-700 hover:underline flex items-center gap-1.5">
-                  <Trash2 className="w-3.5 h-3.5" /> Delete this customer
-                </button>
-              </div>
-            )}
           </div>
         )}
       </aside>
-
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] cp-fade-up">
-          <div className="px-4 py-2 rounded-full bg-ink text-white text-[13px] shadow-lg flex items-center gap-2">
-            <Check className="w-4 h-4 text-green-400" /> {toast}
-          </div>
-        </div>
-      )}
+      {toast && (<div className="fixed bottom-6 right-6 z-50 cp-fade-up"><div className="bg-ink text-white px-4 py-2 rounded-md shadow-lg text-[13px] flex items-center gap-2"><Check className="w-4 h-4 text-green-400" /> {toast}</div></div>)}
     </>
   );
 }
