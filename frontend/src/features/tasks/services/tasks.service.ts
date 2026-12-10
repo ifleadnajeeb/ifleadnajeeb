@@ -14,6 +14,7 @@ export interface Task {
   priority: TaskPriority;
   dueAt: string | null;
   reminderAt?: string | null;
+  reminderFiredAt?: string | null;
   completedAt: string | null;
   assignedTo: { id: string; name: string } | null;
   createdBy: { id: string; name: string } | null;
@@ -53,6 +54,12 @@ export const tasksService = {
     return res.data.data as Task;
   },
   remove: async (id: string) => { await api.delete(`/tasks/${id}`); },
+  
+  // 👇 NEW: Method to clear the reminder after it fires 👇
+  markReminderFired: async (id: string): Promise<void> => {
+    await api.patch(`/tasks/${id}/reminder-fired`);
+  },
+
   detail: async (id: string): Promise<TaskDetail> => {
     const res = await api.get<{ data: TaskDetail }>(`/tasks/${id}`);
     return res.data.data;

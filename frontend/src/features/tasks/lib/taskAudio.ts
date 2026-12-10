@@ -1,40 +1,37 @@
-let ctx: AudioContext | null = null;
+let audioCtx: AudioContext | null = null;
 
-function getCtx(): AudioContext | null {
+// Unlocks the browser's audio permission when the user clicks a button
+export function unlockAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+// Plays a loud, clear "ding-ding" alert sound
+export function playAlertSound() {
   try {
-    const AC = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AC) return null;
-    if (!ctx) ctx = new AC();
-    return ctx;
-  } catch { return null; }
-}
+    if (!audioCtx) unlockAudio();
+    if (!audioCtx) return;
 
-export function unlockAudio(): void {
-  const c = getCtx();
-  if (c && c.state === 'suspended') c.resume().catch(() => {});
-}
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
 
-export function playBeep(): void {
-  const c = getCtx();
-  if (!c) return;
-  if (c.state === 'suspended') c.resume().catch(() => {});
-  const now = c.currentTime;
-  [0, 0.4].forEach((delay) => {
-    const osc = c.createOscillator();
-    const gain = c.createGain();
     osc.type = 'sine';
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0, now + delay);
-    gain.gain.linearRampToValueAtTime(0.3, now + delay + 0.02);
-    gain.gain.linearRampToValueAtTime(0, now + delay + 0.15);
-    osc.connect(gain).connect(c.destination);
-    osc.start(now + delay);
-    osc.stop(now + delay + 0.2);
-  });
-}
+    osc.frequency.setValueAtTime(880, audioCtx.currentTime); // High pitch (A5)
+    osc.frequency.setValueAtTime(660, audioCtx.currentTime + 0.15); // Lower pitch (E5)
 
-export function startAlarmLoop(): () => void {
-  playBeep();
-  const id = setInterval(playBeep, 1500);
-  return () => clearInterval(id);
+    gainNode.gain.setValueAtTime(1, audioCtx.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+
+    osc.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.5);
+  } catch (err) {
+    console.error('Failed to play sound', err);
+  }
 }

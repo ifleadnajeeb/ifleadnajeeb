@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Plus, CheckSquare } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { tasksService, TaskPriority, TaskStatus } from '../services/tasks.service';
-import { unlockAudio } from '../lib/taskAudio';
+import { unlockAudio, playAlertSound } from '../lib/taskAudio';
 
 const PRIORITIES: TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 const STATUSES: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'DONE', 'CANCELLED'];
@@ -19,6 +19,60 @@ export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  // ─── 1. THE REMINDER WATCHER ───
+  useEffect(() => {
+    // Request notification permission if not granted
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+
+    const checkReminders = async () => {
+      try {
+        // Fetch tasks to see if any are due
+        const res: any = await tasksService.list({ view: 'mine', pageSize: 100 });
+        const tasks = res.data || res || [];
+        const now = new Date();
+
+        // Find tasks where reminderAt is in the past, but reminderFiredAt is empty, and task isn't done
+        const dueTasks = tasks.filter((t: any) => 
+          t.reminderAt && 
+          new Date(t.reminderAt) <= now && 
+          !t.reminderFiredAt && 
+          t.status !== 'DONE' && 
+          t.status !== 'CANCELLED'
+        );
+
+        if (dueTasks.length > 0) {
+          // 1. Play the sound
+          playAlertSound();
+
+          // 2. Show Browser Notification
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('⏰ Task Reminder', {
+              body: dueTasks[0].title,
+              icon: '/logo192.png', // Optional: add your logo path if you have one in public/
+            });
+          }
+
+          // 3. Mark as fired in the backend so it doesn't ring again
+          for (const task of dueTasks) {
+            await tasksService.markReminderFired(task.id);
+          }
+          
+          // 4. Refresh the task list
+          qc.invalidateQueries({ queryKey: ['tasks'] });
+        }
+      } catch (err) {
+        // Silently fail if network is down, don't spam the console
+      }
+    };
+
+    // Check immediately on load, then every 10 seconds
+    checkReminders();
+    const interval = setInterval(checkReminders, 10000);
+    return () => clearInterval(interval);
+  }, [qc]);
+
   const close = () => {
     setTitle(''); setDescription(''); setPriority('MEDIUM'); setStatus('TODO');
     setReminderDate(''); setReminderTime(''); setError(''); setOpen(false);
@@ -26,33 +80,45 @@ export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}
 
   const setQuick = (minutes: number) => {
     const d = new Date(Date.now() + minutes * 60 * 1000);
-    setReminderDate(d.toISOString().slice(0, 10));
-    setReminderTime(d.toTimeString().slice(0, 5));
-    unlockAudio();
+    // Format locally to avoid UTC timezone shift
+    const pad = (n: number) => String(n).padStart(2, '0');
+    setReminderDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+    setReminderTime(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
+    unlockAudio(); // Unlock audio on button click
   };
 
   const submit = async () => {
     setError('');
     if (title.trim().length < 2) { setError('Title too short'); return; }
-    const reminderAt = reminderDate
-      ? new Date(`${reminderDate}T${reminderTime || '09:00'}:00`).toISOString()
-      : undefined;
+    
+    let reminderAt = undefined;
+    if (reminderDate) {
+      // Send as proper ISO string to backend
+      reminderAt = new Date(`${reminderDate}T${reminderTime || '09:00'}:00`).toISOString();
+    }
+    
     if (reminderAt && new Date(reminderAt) < new Date(Date.now() - 60000)) {
       setError('Reminder must be in the future'); return;
     }
+
     setSubmitting(true);
     try {
       await tasksService.create({
         isPrivate: true,
         title: title.trim(),
         description: description.trim() || undefined,
-        priority, status, reminderAt,
-      });
+        priority, 
+        status, 
+        reminderAt,
+      } as any);
+      
       qc.invalidateQueries({ queryKey: ['tasks'] });
       close();
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Failed');
-    } finally { setSubmitting(false); }
+    } finally { 
+      setSubmitting(false); 
+    }
   };
 
   return (
