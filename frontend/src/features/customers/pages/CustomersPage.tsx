@@ -505,7 +505,7 @@ export default function CustomersPage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3 cp-fade-up">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Accounted</h1>
+          <h1 className="text-2xl font-semibold text-ink">Accounts</h1>
           <p className="text-[13.5px] text-ink-muted mt-0.5">Manage clients, workflows, payments and financial reports.</p>
         </div>
 
@@ -1042,12 +1042,25 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
           onSuccess={() => { setEditingExpense(null); qc.invalidateQueries({ queryKey: ['customers'] }); }}
         />
       )}
-      {/* Month selector */}
+      {/* Month selector & Business Type Filter */}
       <div className="bg-white border border-ink-border rounded-xl p-3 shadow-sm flex items-center justify-between flex-wrap gap-3 cp-fade-up">
-        <div className="flex items-center gap-2">
-          <Calendar className="w-5 h-5 text-brand" />
-          <span className="text-[14px] font-semibold text-ink">Report period:</span>
-          <span key={month} className="text-[14px] font-bold text-brand cp-fade">{periodName}</span>
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-brand" />
+            <span className="text-[14px] font-semibold text-ink">Report period:</span>
+            <span key={month} className="text-[14px] font-bold text-brand cp-fade">{periodName}</span>
+          </div>
+          <div className="flex items-center gap-2 border-l border-ink-border pl-4">
+            <Briefcase className="w-4 h-4 text-ink-muted" />
+            <select
+              value={reportType}
+              onChange={(e) => setReportType(e.target.value as any)}
+              className="h-9 px-3 border border-ink-border rounded-md text-[13px] bg-white focus:outline-none focus:border-brand font-medium"
+            >
+              <option value="ALL">All Businesses Report</option>
+              {BUSINESS_TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]} Report</option>)}
+            </select>
+          </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button
@@ -1702,7 +1715,9 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
       setToast('Customer details saved');
     } catch (e: any) {
       setProfileError(e?.response?.data?.error?.message || e?.response?.data?.message || 'Could not save details. Please try again.');
-    } finally { setSavingProfile(false); }
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const saveNote = async () => {
@@ -1871,429 +1886,175 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
                 </div>
                 <div className={cn('rounded-lg border p-3 transition-colors', wf.totalValue > 0 && wf.pending === 0 ? 'border-green-100 bg-green-50' : 'border-red-100 bg-red-50')}>
                   <div className={cn('text-[11px] uppercase tracking-wide flex items-center gap-1', wf.totalValue > 0 && wf.pending === 0 ? 'text-green-700' : 'text-red-600')}><Clock className="w-3 h-3" /> Pending</div>
-                  {wf.totalValue > 0 && wf.pending === 0
-                    ? <span className="block text-[14px] font-bold text-green-600 mt-0.5 cp-pop">Fully Paid ✓</span>
-                    : <Money value={wf.pending} className="block text-[16px] font-bold text-red-500 mt-0.5" />}
+                  <Money value={wf.pending} className={cn('block text-[16px] font-bold mt-0.5', wf.totalValue > 0 && wf.pending === 0 ? 'text-green-600' : 'text-red-500')} />
                 </div>
               </div>
-              {wf.totalValue > 0 && (
-                <div className="mt-2">
-                  <AnimatedBar pct={wf.collectedPct} className="bg-green-500" />
-                  <div className="text-[11px] text-ink-muted mt-1 text-right">{wf.collectedPct.toFixed(0)}% collected</div>
-                </div>
-              )}
 
-              {/* Contract value editor */}
-              <div className="flex items-center gap-2 mt-3 bg-gray-50 p-3 rounded-lg border border-gray-100">
-                <label className="text-[13px] font-medium text-ink flex-1">Total Contract Value</label>
-                {wf.totalValue > 0 && !editingTotal ? (
-                  <div className="flex items-center gap-3">
-                    <span className="text-[14px] font-semibold text-ink">{inr(wf.totalValue)}</span>
-                    <button onClick={() => { setTotalValueInput(String(wf.totalValue)); setEditingTotal(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1"><Edit2 className="w-3 h-3" /> Edit</button>
-                  </div>
+              {/* Edit total value */}
+              <div className="mt-4 pt-4 border-t border-ink-border">
+                {!editingTotal ? (
+                  <button onClick={() => { setEditingTotal(true); setTotalValueInput(wf.totalValue ? String(wf.totalValue) : ''); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium">
+                    <Edit2 className="w-3 h-3" /> {wf.totalValue > 0 ? 'Change Contract Value' : 'Set Contract Value'}
+                  </button>
                 ) : (
-                  <div className="flex gap-2 cp-fade">
-                    <input
-                      type="number" min={0} autoFocus={editingTotal} placeholder="e.g. 50000"
-                      value={totalValueInput}
-                      onChange={(e) => setTotalValueInput(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && saveTotalValue()}
-                      className="w-32 h-8 px-2 border border-ink-border rounded-md text-[12px] focus:outline-none focus:border-brand"
-                    />
-                    <button onClick={saveTotalValue} disabled={busyStep === '__total'} className="h-8 px-3 bg-brand text-white rounded-md text-[12px] font-medium disabled:opacity-50 active:scale-95 transition-transform">
-                      {busyStep === '__total' ? '…' : 'Set'}
-                    </button>
-                    {editingTotal && <button onClick={() => { setEditingTotal(false); setStepError(null); }} className="h-8 px-2 text-[12px] text-ink-muted hover:text-ink">Cancel</button>}
+                  <div className="flex items-center gap-2 cp-fade">
+                    <span className="text-[13px] text-ink-muted">Contract Value (₹):</span>
+                    <input type="number" min={0} autoFocus value={totalValueInput} onChange={(e) => setTotalValueInput(e.target.value)} className="w-32 h-9 px-2 border border-ink-border rounded-md text-[13px] focus:outline-none focus:border-brand" />
+                    <button onClick={saveTotalValue} disabled={busyStep === '__total'} className="h-9 px-3 text-[12.5px] bg-brand text-white rounded-md disabled:opacity-50">{busyStep === '__total' ? 'Saving…' : 'Save'}</button>
+                    <button onClick={() => setEditingTotal(false)} className="h-9 px-3 text-[12.5px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
                   </div>
                 )}
+                {stepError?.step === '__total' && <p className="text-[12px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
               </div>
-              {stepError?.step === '__total' && <p className="text-[12px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
 
-              {/* Payment date for new payments */}
-              <div className="flex items-center gap-2 mt-2 bg-gray-50 p-3 rounded-lg border border-gray-100">
-                <label className="text-[13px] font-medium text-ink flex-1 flex items-center gap-1.5"><CalendarDays className="w-4 h-4 text-brand" /> Payment received date</label>
-                <input
-                  type="date"
-                  value={payDate}
-                  max={todayISO()}
-                  onChange={(e) => setPayDate(e.target.value)}
-                  className="h-8 px-2 border border-ink-border rounded-md text-[12px] focus:outline-none focus:border-brand"
-                />
-              </div>
-              <p className="text-[11px] text-ink-muted mt-1">New payments are saved with this date and counted in that month's report.</p>
-
-              {/* Steps timeline */}
-              <ol className="mt-4 relative">
+              {/* Steps list */}
+              <div className="mt-4 space-y-2">
                 {workflowSteps.map((step, idx) => {
-                  // Package: all work steps are shown once, grouped per service
-                  if (wf.isPackage && !isPaymentStep(step)) {
-                    if (step !== firstWorkStep) return null;
-                    const allDone = wf.svcProgress.every((x) => x.done === x.total);
-                    const doneSteps = wf.svcProgress.reduce((a, x) => a + x.done, 0);
-                    const totalSvcSteps = wf.svcProgress.reduce((a, x) => a + x.total, 0);
+                  const isPackageWork = wf.isPackage && !isPaymentStep(step);
+                  const done = stepDoneAll(step);
+                  const isFirstOpen = idx === firstOpenIdx;
+                  const info = wf.stepMap[step];
+                  
+                  if (isPackageWork) {
                     return (
-                      <li key="__package" className="relative pl-11 pb-4">
-                        <span className={cn('absolute left-[15px] top-8 bottom-0 w-0.5 transition-colors duration-500', allDone ? 'bg-green-400' : 'bg-gray-200')} />
-                        <div className={cn('absolute left-0 top-0 w-8 h-8 rounded-full border-2 flex items-center justify-center', allDone ? 'bg-green-500 border-green-500 text-white' : 'bg-white border-brand text-brand ring-4 ring-brand/10')}>
-                          {allDone ? <Check className="w-4 h-4 cp-pop" strokeWidth={3} /> : <Briefcase className="w-4 h-4" />}
-                        </div>
-                        <div className={cn('rounded-lg border p-3 transition-all', allDone ? 'border-green-100 bg-green-50/50' : 'border-brand/30 bg-white shadow-sm')}>
-                          <div className="flex items-center justify-between gap-2 mb-2">
-                            <span className={cn('text-[14px] font-semibold', allDone ? 'text-green-700' : 'text-ink')}>Package work · {wf.services.length} services</span>
-                            <span className="text-[11.5px] text-ink-muted">{doneSteps} / {totalSvcSteps} done</span>
+                      <div key={step} className={cn('rounded-lg border transition-colors', done ? 'border-green-100 bg-green-50/40' : 'border-ink-border bg-white')}>
+                        <div className="flex items-center justify-between px-3 py-2 border-b border-ink-border/50">
+                          <div className="flex items-center gap-2">
+                            {done ? <Check className="w-4 h-4 text-green-600" strokeWidth={3} /> : <div className="w-4 h-4 rounded border-2 border-gray-300" />}
+                            <span className={cn('text-[13px] font-semibold', done ? 'text-green-800' : 'text-ink')}>{step}</span>
                           </div>
-                          <AnimatedBar pct={totalSvcSteps ? (doneSteps / totalSvcSteps) * 100 : 0} className={allDone ? 'bg-green-500' : 'bg-brand'} />
-                          <div className="space-y-2.5 mt-3">
-                            {wf.svcProgress.map((sp, si) => {
-                              const svcAll = sp.done === sp.total;
-                              const nextIdx = wf.workSteps.findIndex((w) => !wf.svcDone[svcStepKey(sp.service, w)]);
-                              return (
-                                <div key={sp.service} className={cn('rounded-lg border p-3 cp-fade-up', svcAll ? 'border-green-200 bg-green-50/60' : 'border-ink-border bg-white')} style={{ animationDelay: `${si * 50}ms` }}>
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className={cn('text-[13px] font-semibold flex items-center gap-1.5', svcAll ? 'text-green-700' : 'text-ink')}>
-                                      {svcAll && <Check className="w-3.5 h-3.5 cp-pop" strokeWidth={3} />}{sp.service}
-                                    </span>
-                                    <span className={cn('text-[11px] font-medium px-2 py-0.5 rounded-full', svcAll ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink-muted')}>
-                                      {svcAll ? 'Completed' : `${sp.done} / ${sp.total}`}
-                                    </span>
-                                  </div>
-                                  <div className="mt-2"><AnimatedBar pct={(sp.done / sp.total) * 100} className={svcAll ? 'bg-green-500' : 'bg-brand'} height="h-1" /></div>
-                                  <div className="flex flex-wrap gap-1.5 mt-2.5">
-                                    {wf.workSteps.map((w, wi) => {
-                                      const k = svcStepKey(sp.service, w);
-                                      const d = !!wf.svcDone[k];
-                                      const isNextStep = wi === nextIdx;
-                                      return (
-                                        <button
-                                          key={w}
-                                          type="button"
-                                          onClick={() => toggleSvcStep(sp.service, w)}
-                                          disabled={busyStep === k}
-                                          title={d ? 'Click to undo' : 'Click to mark done'}
-                                          className={cn(
-                                            'inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[12px] font-medium transition-all active:scale-95',
-                                            d ? 'bg-green-500 border-green-500 text-white'
-                                              : isNextStep ? 'bg-white border-brand text-brand ring-2 ring-brand/10'
-                                                : 'bg-white border-ink-border text-ink-muted hover:text-ink hover:bg-gray-50',
-                                            busyStep === k && 'animate-pulse',
-                                          )}
-                                        >
-                                          {d ? <Check className="w-3 h-3" strokeWidth={3} /> : <span className="text-[10px] font-semibold">{wi + 1}</span>}
-                                          {w}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
+                          <span className="text-[11px] text-ink-muted">{wf.svcProgress.filter((s: any) => wf.svcDone[svcStepKey(s.service, step)]).length} / {wf.services.length} services</span>
+                        </div>
+                        <div className="px-3 py-2 space-y-1.5">
+                          {wf.services.map((svc: string) => {
+                            const k = svcStepKey(svc, step);
+                            const svcIsDone = !!wf.svcDone[k];
+                            return (
+                              <button key={svc} onClick={() => toggleSvcStep(svc, step)} disabled={busyStep === k} className="w-full flex items-center justify-between text-left group">
+                                <div className="flex items-center gap-2">
+                                  {svcIsDone ? <Check className="w-3.5 h-3.5 text-green-600" strokeWidth={3} /> : <div className="w-3.5 h-3.5 rounded border border-gray-300 group-hover:border-brand" />}
+                                  <span className={cn('text-[12.5px]', svcIsDone ? 'text-ink-muted line-through' : 'text-ink')}>{svc}</span>
                                 </div>
-                              );
-                            })}
-                          </div>
+                                {busyStep === k && <div className="w-3 h-3 border-2 border-brand border-t-transparent rounded-full animate-spin" />}
+                              </button>
+                            );
+                          })}
                         </div>
-                      </li>
+                      </div>
                     );
                   }
 
-                  const info = wf.stepMap[step];
-                  const done = !!info?.completed;
-                  const amount = info?.amount;
-                  const payment = isPaymentStep(step);
-                  const balance = isBalanceStep(step);
-                  const isNext = idx === firstOpenIdx;
-                  const remaining = pendingExcluding(step);
-                  const busy = busyStep === step;
-                  const last = idx === workflowSteps.length - 1;
+                  if (isPaymentStep(step)) {
+                    return (
+                      <div key={step} className={cn('rounded-lg border transition-colors', done ? 'border-green-100 bg-green-50/40' : 'border-ink-border bg-white')}>
+                        <button onClick={() => onStepClick(step)} disabled={busyStep === step} className="w-full text-left px-3 py-2 flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            {done ? <Check className="w-4 h-4 text-green-600" strokeWidth={3} /> : <div className={cn('w-4 h-4 rounded border-2', isFirstOpen ? 'border-brand' : 'border-gray-300')} />}
+                            <div>
+                              <span className={cn('text-[13px] font-semibold block', done ? 'text-green-800' : 'text-ink')}>{step}</span>
+                              {done && info?.amount ? (
+                                <span className="text-[11.5px] text-green-700">Paid: {inr(info.amount)} {info.date && `on ${fmtDate(info.date)}`}</span>
+                              ) : (
+                                <span className="text-[11.5px] text-ink-muted">{isBalanceStep(step) ? 'Settle full remaining balance' : 'Record amount received'}</span>
+                              )}
+                            </div>
+                          </div>
+                          {busyStep === step && <div className="w-4 h-4 border-2 border-brand border-t-transparent rounded-full animate-spin" />}
+                        </button>
+                        {!done && !isBalanceStep(step) && (
+                          <div className="px-3 pb-2 flex items-center gap-2">
+                            <span className="text-[12px] text-ink-muted">₹</span>
+                            <input type="number" min={0} value={stepPayments[step] || ''} onChange={(e) => setStepPayments({ ...stepPayments, [step]: e.target.value })} placeholder="Amount" className="flex-1 h-8 px-2 border border-ink-border rounded-md text-[12.5px] focus:outline-none focus:border-brand" />
+                            <button onClick={() => onStepClick(step)} disabled={!stepPayments[step] || busyStep === step} className="h-8 px-3 text-[12px] bg-brand text-white rounded-md disabled:opacity-50">Add</button>
+                          </div>
+                        )}
+                        {!done && isBalanceStep(step) && wf.totalValue > 0 && wf.pending > 0 && (
+                          <div className="px-3 pb-2 text-[12px] text-ink-muted">Remaining: <b className="text-red-500">{inr(wf.pending)}</b></div>
+                        )}
+                        {stepError?.step === step && <p className="px-3 pb-2 text-[11.5px] text-red-500 cp-shake">{stepError.msg}</p>}
+                      </div>
+                    );
+                  }
 
                   return (
-                    <li key={step} className="relative pl-11 pb-4 last:pb-0">
-                      {!last && <span className={cn('absolute left-[15px] top-8 bottom-0 w-0.5 transition-colors duration-500', done ? 'bg-green-400' : 'bg-gray-200')} />}
-                      <button
-                        onClick={() => onStepClick(step)}
-                        disabled={busy}
-                        title={done ? 'Click to undo' : balance ? 'Click to collect the full pending balance' : 'Click to complete'}
-                        className={cn(
-                          'absolute left-0 top-0 w-8 h-8 rounded-full border-2 flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95',
-                          done ? 'bg-green-500 border-green-500 text-white' : isNext ? 'bg-white border-brand text-brand ring-4 ring-brand/10' : 'bg-white border-gray-300 text-gray-400',
-                          busy && 'animate-pulse',
-                        )}
-                      >
-                        {done ? <Check key="c" className="w-4 h-4 cp-pop" strokeWidth={3} /> : <span className="text-[12px] font-semibold">{idx + 1}</span>}
-                      </button>
-
-                      <div className={cn('rounded-lg border p-3 transition-all duration-300', done ? 'border-green-100 bg-green-50/50' : isNext ? 'border-brand/30 bg-white shadow-sm' : 'border-gray-100 bg-white')}>
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-2 cursor-pointer" onClick={() => onStepClick(step)}>
-                            <span className={cn('text-[14px] font-medium transition-colors', done ? 'text-green-700' : 'text-ink')}>{step}</span>
-                            {isNext && !done && <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-brand/10 text-brand">Next</span>}
-                            {done && amount ? <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-700 cp-pop">{inr(amount)} paid{info?.date ? ` · ${fmtDate(info.date)}` : ''}</span> : null}
-                            {done && <span className="text-[11px] text-ink-muted flex items-center gap-0.5"><RotateCcw className="w-3 h-3" /> undo</span>}
-                          </div>
-
-                          {payment && !amount && (
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="number" min={0}
-                                placeholder={balance && wf.totalValue > 0 ? String(remaining) : 'Amount'}
-                                value={stepPayments[step] || ''}
-                                onChange={(e) => setStepPayments((p) => ({ ...p, [step]: e.target.value }))}
-                                onKeyDown={(e) => e.key === 'Enter' && recordPayment(step, Number(stepPayments[step] || (balance ? remaining : 0)))}
-                                className="w-28 h-8 px-2 border border-ink-border rounded-md text-[12px] focus:outline-none focus:border-brand"
-                              />
-                              <button
-                                onClick={() => recordPayment(step, Number(stepPayments[step] || (balance ? remaining : 0)))}
-                                disabled={busy || (!stepPayments[step] && !(balance && remaining > 0))}
-                                className="h-8 px-3 bg-brand text-white rounded-md text-[12px] font-medium disabled:opacity-40 active:scale-95 transition-all"
-                              >
-                                {busy ? '…' : 'Add'}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Balance helper: auto-fills remaining amount */}
-                        {payment && balance && !amount && wf.totalValue > 0 && remaining > 0 && (
-                          <button
-                            onClick={() => recordPayment(step, remaining)}
-                            disabled={busy}
-                            className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-medium text-green-700 bg-green-50 border border-green-200 rounded-full px-3 py-1 hover:bg-green-100 transition-colors"
-                          >
-                            <Zap className="w-3.5 h-3.5" /> Collect full balance {inr(remaining)}
-                          </button>
-                        )}
-                        {payment && done && !amount && (
-                          <p className="mt-1.5 text-[11.5px] text-amber-600">Marked done without an amount — enter the amount to include it in reports.</p>
-                        )}
-                        {stepError?.step === step && <p className="text-[12px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
+                    <button key={step} onClick={() => onStepClick(step)} disabled={busyStep === step} className={cn('w-full text-left px-3 py-2 rounded-lg border transition-colors flex items-center justify-between', done ? 'border-green-100 bg-green-50/40' : 'border-ink-border bg-white hover:bg-gray-50')}>
+                      <div className="flex items-center gap-2">
+                        {done ? <Check className="w-4 h-4 text-green-600" strokeWidth={3} /> : <div className={cn('w-4 h-4 rounded border-2', isFirstOpen ? 'border-brand' : 'border-gray-300')} />}
+                        <span className={cn('text-[13px] font-semibold', done ? 'text-green-800' : 'text-ink')}>{step}</span>
                       </div>
-                    </li>
+                      {busyStep === step && <div className="w-4 h-4 border-2 border-brand border-t-transparent rounded-full animate-spin" />}
+                    </button>
                   );
                 })}
-              </ol>
+              </div>
+
+              {/* Payment date selector */}
+              <div className="mt-4 pt-4 border-t border-ink-border flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-ink-muted" />
+                <span className="text-[12px] text-ink-muted">Payment date:</span>
+                <input type="date" value={payDate} max={todayISO()} onChange={(e) => setPayDate(e.target.value)} className="h-8 px-2 border border-ink-border rounded-md text-[12px] focus:outline-none focus:border-brand" />
+              </div>
             </section>
+
+            {/* ── Tasks ── */}
+            {customerWorks.length > 0 && (
+              <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '90ms' }}>
+                <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2 mb-3"><FileText className="w-4 h-4 text-brand" /> Linked Works ({customerWorks.length})</h3>
+                <div className="space-y-2">
+                  {customerWorks.map((t: any) => (
+                    <div key={t.id} className="flex items-center justify-between p-2.5 rounded-md border border-ink-border bg-gray-50/50 text-[13px]">
+                      <span className="font-medium text-ink truncate pr-2">{t.title}</span>
+                      <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-bold uppercase', t.status === 'DONE' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700')}>{t.status}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {/* ── Notes ── */}
             <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '120ms' }}>
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><FileText className="w-4 h-4 text-brand" /> Customer Notes & Requirements</h3>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[13px] font-semibold text-ink flex items-center gap-1.5"><FileText className="w-4 h-4 text-brand" /> Notes</span>
                 {!isEditingNote && (
                   <button onClick={() => { setNoteText(c.notes || ''); setIsEditingNote(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium">
-                    <Edit2 className="w-3 h-3" /> {c.notes ? 'Edit Note' : 'Add Note'}
+                    <Edit2 className="w-3 h-3" /> {c.notes ? 'Edit' : 'Add'}
                   </button>
                 )}
               </div>
               {isEditingNote ? (
-                <div className="space-y-3 cp-fade">
-                  <textarea autoFocus value={noteText} onChange={(e) => setNoteText(e.target.value)} maxLength={5000} className="w-full h-32 p-3 text-[13px] border border-ink-border rounded-md resize-none focus:outline-none focus:border-brand" placeholder="Write details, requirements, or notes here…" />
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-ink-muted">{noteText.length} / 5000</span>
-                    <div className="flex gap-2">
-                      <button onClick={() => setIsEditingNote(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
-                      <button onClick={saveNote} disabled={savingNote} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingNote ? 'Saving…' : 'Save Note'}</button>
-                    </div>
+                <div className="space-y-2 cp-fade">
+                  <textarea value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={4} placeholder="Notes about this customer..." className="w-full px-3 py-2 border border-ink-border rounded-md text-[13.5px] resize-none focus:outline-none focus:border-brand" />
+                  <div className="flex justify-end gap-2">
+                    <button onClick={() => setIsEditingNote(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button>
+                    <button onClick={saveNote} disabled={savingNote} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingNote ? 'Saving…' : 'Save Notes'}</button>
                   </div>
                 </div>
+              ) : c.notes ? (
+                <p className="text-[13.5px] text-ink whitespace-pre-wrap cp-fade">{c.notes}</p>
               ) : (
-                <p className="text-[13px] text-ink whitespace-pre-wrap leading-relaxed">{c.notes || <span className="text-ink-muted italic">No notes added yet.</span>}</p>
+                <p className="text-[12.5px] text-ink-muted italic">No notes added.</p>
               )}
             </section>
 
-            {/* ── Assigned works ── */}
-            <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '180ms' }}>
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2">
-                  <Briefcase className="w-4 h-4 text-brand" /> Assigned Works
-                  {customerWorks.length > 0 && <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-gray-100 text-ink-muted">{customerWorks.length}</span>}
-                </h3>
-                <button onClick={() => setAssignModalOpen(true)} className="inline-flex items-center gap-1 text-[12px] text-white bg-brand px-3 py-1.5 rounded-md font-medium hover:bg-brand-hover active:scale-95 transition-all">
-                  <Plus className="w-3.5 h-3.5" /> Assign Work
+            {/* ── Delete button ── */}
+            {onDelete && (
+              <div className="pt-4 flex justify-center pb-8">
+                <button onClick={() => onDelete(customerId, c.name)} className="text-[12.5px] text-red-500 hover:text-red-700 hover:underline flex items-center gap-1.5">
+                  <Trash2 className="w-3.5 h-3.5" /> Delete this customer
                 </button>
               </div>
-
-              {worksLoading ? (
-                <div className="space-y-2">{[0, 1].map((i) => <div key={i} className="cp-skeleton h-24 rounded-lg" />)}</div>
-              ) : customerWorks.length === 0 ? (
-                <div className="text-center py-8 border border-dashed border-ink-border rounded-lg">
-                  <Briefcase className="w-8 h-8 mx-auto text-gray-300 mb-2" />
-                  <p className="text-[13px] text-ink-muted">No works assigned yet.</p>
-                  <button onClick={() => setAssignModalOpen(true)} className="mt-2 text-[12px] text-brand font-medium hover:underline">Assign the first work →</button>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {customerWorks.map((w: any, i: number) => <WorkCard key={w.id} work={w} index={i} />)}
-                </div>
-              )}
-            </section>
-
-            {/* ── Delete (Admin / BDM) ── */}
-            {onDelete && (
-              <section className="bg-white border border-red-200 rounded-xl p-4 flex items-center justify-between gap-3 cp-fade-up" style={{ animationDelay: '240ms' }}>
-                <div>
-                  <div className="text-[13.5px] font-semibold text-red-700">Delete this customer</div>
-                  <div className="text-[12px] text-ink-muted">Removes all workflow, payments and notes permanently.</div>
-                </div>
-                <button onClick={() => onDelete(customerId, c.name)} className="h-9 px-4 rounded-md bg-red-600 text-white text-[13px] font-medium hover:bg-red-700 active:scale-95 transition-all flex items-center gap-1.5 shrink-0">
-                  <Trash2 className="w-4 h-4" /> Delete
-                </button>
-              </section>
             )}
-          </div>
-        )}
-
-        {/* Toast */}
-        {toast && (
-          <div className="sticky bottom-4 mx-auto mb-4 z-20 cp-fade-up">
-            <div className="px-4 py-2 rounded-full bg-ink text-white text-[13px] shadow-lg flex items-center gap-2">
-              <Check className="w-4 h-4 text-green-400" /> {toast}
-            </div>
           </div>
         )}
       </aside>
 
-      {assignModalOpen && c && (
-        <AssignWorkModal
-          customerId={customerId}
-          customerName={c.name}
-          onClose={() => setAssignModalOpen(false)}
-          onSuccess={() => { setAssignModalOpen(false); setToast('Work assigned'); qc.invalidateQueries({ queryKey: ['customer-works', customerId] }); }}
-        />
+      {toast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] cp-fade-up">
+          <div className="px-4 py-2 rounded-full bg-ink text-white text-[13px] shadow-lg flex items-center gap-2">
+            <Check className="w-4 h-4 text-green-400" /> {toast}
+          </div>
+        </div>
       )}
     </>
-  );
-}
-
-// ─── Work card ───
-const WORK_STAGES = ['Assigned', 'Accepted', 'In Progress', 'Review', 'Done'];
-
-function workStage(w: any) {
-  if (w.status === 'DONE') return 4;
-  if (w.reviewStatus === 'PENDING_REVIEW') return 3;
-  if (w.status === 'IN_PROGRESS') return 2;
-  if (w.acceptance === 'ACCEPTED') return 1;
-  return 0;
-}
-
-function WorkCard({ work: w, index }: { work: any; index: number }) {
-  const stage = workStage(w);
-  const progress = [10, 25, 55, 80, 100][stage];
-  const overdue = w.dueAt && w.status !== 'DONE' && new Date(w.dueAt).getTime() < Date.now();
-  const statusText = String(w.status || 'TODO').replace(/_/g, ' ');
-  const statusCls =
-    w.status === 'DONE' ? 'bg-green-100 text-green-700'
-      : w.status === 'IN_PROGRESS' ? 'bg-blue-100 text-blue-700'
-        : w.acceptance === 'REJECTED' ? 'bg-red-100 text-red-600'
-          : 'bg-amber-100 text-amber-700';
-
-  return (
-    <div className="border border-ink-border rounded-lg p-4 bg-white hover:shadow-md hover:border-brand/30 transition-all cp-fade-up" style={{ animationDelay: `${index * 60}ms` }}>
-      <div className="flex justify-between items-start gap-2 mb-2">
-        <div className="min-w-0">
-          <div className="font-medium text-ink truncate">{w.title}</div>
-          {w.description && <p className="text-[12px] text-ink-muted mt-0.5 line-clamp-2">{w.description}</p>}
-        </div>
-        <span className={cn('px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap capitalize', statusCls)}>{statusText.toLowerCase()}</span>
-      </div>
-
-      <div className="flex items-center justify-between flex-wrap gap-2 text-[12px] text-ink-muted mb-3">
-        <span className="flex items-center gap-1.5">
-          <span className="w-5 h-5 rounded-full bg-brand/10 text-brand text-[10px] font-bold flex items-center justify-center">
-            {(w.assignedTo?.name || '?').charAt(0).toUpperCase()}
-          </span>
-          <strong className="text-ink font-medium">{w.assignedTo?.name || 'Unassigned'}</strong>
-        </span>
-        {w.dueAt && (
-          <span className={cn('flex items-center gap-1', overdue && 'text-red-500 font-medium')}>
-            <CalendarDays className="w-3.5 h-3.5" /> {overdue ? 'Overdue · ' : 'Due '}{fmtDate(w.dueAt)}
-          </span>
-        )}
-      </div>
-
-      {/* Stage stepper */}
-      <div className="flex items-center gap-1 mb-2">
-        {WORK_STAGES.map((s, i) => (
-          <div key={s} className="flex-1">
-            <div className={cn('h-1.5 rounded-full transition-colors duration-500', i <= stage ? (stage === 4 ? 'bg-green-500' : 'bg-brand') : 'bg-gray-200')} style={{ transitionDelay: `${i * 90}ms` }} />
-            <div className={cn('text-[10px] mt-1 text-center', i === stage ? 'text-ink font-semibold' : 'text-ink-muted')}>{s}</div>
-          </div>
-        ))}
-      </div>
-      <div className="text-right text-[11px] text-ink-muted">{progress}% complete</div>
-    </div>
-  );
-}
-
-// ═════════════════════════════════════════════════════════════
-//  Assign Work Modal
-// ═════════════════════════════════════════════════════════════
-function AssignWorkModal({ customerId, customerName, onClose, onSuccess }: { customerId: string; customerName: string; onClose: () => void; onSuccess: () => void }) {
-  const [title, setTitle] = useState(`Work for ${customerName}`);
-  const [instructions, setInstructions] = useState('');
-  const [assignedToId, setAssignedToId] = useState('');
-  const [dueAt, setDueAt] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-
-  const { data: users, isLoading } = useQuery({ queryKey: ['assignable-users'], queryFn: usersService.assignable });
-  const userList: AppUser[] = Array.isArray(users) ? users : ((users as any)?.data || []);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      await tasksService.create({
-        title,
-        description: instructions,
-        assignedToId: assignedToId || undefined,
-        dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
-        customerId,
-      } as any);
-      onSuccess();
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to assign work');
-    } finally { setSubmitting(false); }
-  };
-
-  const input = 'w-full h-10 px-3 border border-ink-border rounded-md text-[14px] focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all';
-
-  return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 cp-fade" onClick={onClose}>
-      <form onSubmit={submit} className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 cp-zoom-in" onClick={(e) => e.stopPropagation()}>
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-lg font-semibold text-ink">Assign Work</h3>
-          <button type="button" onClick={onClose} className="w-8 h-8 rounded-md hover:bg-brand-light"><X className="w-5 h-5 text-ink-muted mx-auto" /></button>
-        </div>
-
-        <div className="space-y-4">
-          <div>
-            <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Work Title *</label>
-            <input required value={title} onChange={(e) => setTitle(e.target.value)} className={input} />
-          </div>
-          <div>
-            <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Instructions / Method</label>
-            <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={3} className="w-full px-3 py-2 border border-ink-border rounded-md text-[14px] resize-none focus:outline-none focus:border-brand" placeholder="What exactly should the staff do?" />
-          </div>
-          <div>
-            <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Assign To Staff *</label>
-            <select required value={assignedToId} onChange={(e) => setAssignedToId(e.target.value)} className={cn(input, 'bg-white')}>
-              <option value="">{isLoading ? 'Loading staff…' : '— Select Employee —'}</option>
-              {userList.map((u: AppUser) => (
-                <option key={u.id} value={u.id}>{u.name} ({typeof u.role === 'string' ? u.role : (u.role as any)?.name || 'User'})</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-[13px] text-ink-muted mb-1.5 font-medium">Due Date</label>
-            <input type="date" value={dueAt} onChange={(e) => setDueAt(e.target.value)} className={input} />
-          </div>
-          {error && <div className="text-[13px] text-danger bg-red-50 border border-red-200 rounded-md px-3 py-2 cp-shake">{error}</div>}
-        </div>
-
-        <div className="mt-6 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 border border-ink-border rounded-md text-sm hover:bg-gray-50">Cancel</button>
-          <button type="submit" disabled={submitting || !assignedToId} className="px-4 py-2 bg-brand text-white rounded-md text-sm font-medium disabled:opacity-50 active:scale-95 transition-all">
-            {submitting ? 'Assigning…' : 'Assign Work'}
-          </button>
-        </div>
-      </form>
-    </div>
   );
 }
