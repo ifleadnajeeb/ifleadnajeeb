@@ -46,11 +46,8 @@ export default function Login() {
         className="relative z-10 w-full max-w-[440px] bg-white rounded-[20px] px-8 py-10 shadow-[0_8px_40px_rgb(0,0,0,0.06)] border border-gray-100"
       >
         {/* Logo */}
-        <div className="flex items-center justify-center gap-2.5 mb-6">
-          <div className="w-12 h-12 rounded-[10px] bg-[#E3001B] flex items-center justify-center shrink-0">
-            <span className="text-white font-black text-[30px] leading-none -mt-1 font-sans">if</span>
-          </div>
-          <span className="text-[42px] font-black text-black leading-none tracking-tighter">LEADS</span>
+        <div className="flex items-center justify-center mb-6">
+          <img src="/creatif-logo.png" alt="Créat if" className="h-16 w-auto" />
         </div>
 
         <h1 className="text-center text-[24px] font-bold text-black leading-tight mb-1.5">

@@ -28,11 +28,8 @@ const CalendarPage = lazy(() => import('@/features/calendar/pages/CalendarPage')
 function LoadingScreen() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-white">
-      <div className="flex items-center justify-center gap-2 mb-8">
-        <div className="w-12 h-12 rounded-[10px] bg-[#E3001B] flex items-center justify-center shrink-0">
-          <span className="text-white font-black text-[30px] leading-none -mt-1 font-sans">if</span>
-        </div>
-        <span className="text-[42px] font-black text-black leading-none tracking-tighter">LEADS</span>
+      <div className="flex items-center justify-center mb-8">
+        <img src="/creatif-logo.png" alt="Créat if" className="h-16 w-auto" />
       </div>
       <div className="w-8 h-8 border-4 border-gray-200 border-t-[#E3001B] rounded-full animate-spin"></div>
       <p className="text-gray-500 text-sm mt-4 font-medium">Loading your workspace...</p>

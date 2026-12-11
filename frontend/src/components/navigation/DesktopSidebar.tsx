@@ -71,19 +71,7 @@ export function DesktopSidebar() {
     >
       {/* Brand */}
       <div className="px-3 pt-4 pb-4 border-b border-ink-border mb-2 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <div className="w-7 h-7 rounded-md bg-brand flex items-center justify-center shrink-0">
-            <span className="text-white font-black text-[15px] leading-none -mt-0.5">
-              if
-            </span>
-          </div>
-          <span className="text-[19px] font-black text-ink leading-none tracking-tight">
-            LEADS
-          </span>
-        </div>
-        <p className="mt-2.5 text-[10.5px] font-semibold tracking-[0.14em] uppercase text-ink-muted">
-          Follow-up CRM
-        </p>
+        <img src="/creatif-logo.png" alt="Créat if" className="h-10 w-auto max-w-full" />
       </div>
 
       {/* Nav — shows ALL items to every role */}
