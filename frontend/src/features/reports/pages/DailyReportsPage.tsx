@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { operationsService } from '@/features/operations/services/operations.service';
 import { cn } from '@/shared/utils/cn';
+import { WORK_CATEGORIES, OTHER_WORK, workTypeOf } from '@/shared/constants/workTypes';
 
 // ─── helpers ───
 /** Local YYYY-MM-DD (toISOString() is UTC and gives yesterday's date in IST before 5:30 AM). */
@@ -75,16 +76,22 @@ export default function DailyReportsPage() {
 
   const rawReports = Array.isArray(data?.data) ? data.data : [];
 
-  const uniqueWorks = Array.from(new Set(
-    rawReports.map((r: any) => r.task?.title).filter(Boolean)
-  )).sort();
+  // Number of different works (tasks) of each work type in the period
+  const worksPerType = new Map<string, Set<string>>();
+  for (const r of rawReports) {
+    const t = workTypeOf(r.task?.title).type;
+    if (!worksPerType.has(t)) worksPerType.set(t, new Set());
+    worksPerType.get(t)!.add(r.taskId ?? r.task?.title ?? r.id);
+  }
+  const typeCount = (t: string) => worksPerType.get(t)?.size ?? 0;
 
   const uniqueEmployees = Array.from(new Map(
     rawReports.map((r: any) => [r.employeeId, { id: r.employeeId, name: r.employee?.name || 'Unknown' }])
   ).values()).sort((a: any, b: any) => a.name.localeCompare(b.name));
 
   const filteredReports = rawReports.filter((r: any) => {
-    const matchesWork = selectedWork === 'all' || r.task?.title === selectedWork;
+    const wt = workTypeOf(r.task?.title);
+    const matchesWork = selectedWork === 'all' || wt.type === selectedWork || (selectedWork.startsWith('cat:') && wt.category === selectedWork.slice(4));
     const matchesEmployee = selectedEmployee === 'all' || r.employeeId === selectedEmployee;
     return matchesWork && matchesEmployee;
   });
@@ -107,9 +114,14 @@ export default function DailyReportsPage() {
         totalHours: 0,
         completedTasks: 0,
         inProgress: 0,
+        works: new Set<string>(),
+        worksDone: new Set<string>(),
       };
     }
     acc[empId].totalReports += 1;
+    const workKey = report.taskId ?? report.task?.title ?? report.id;
+    acc[empId].works.add(workKey);
+    if (isDone(report)) acc[empId].worksDone.add(workKey);
     acc[empId].totalHours += (report.timeSpent || 0);
     if (isDone(report)) acc[empId].completedTasks += 1;
     else acc[empId].inProgress += 1;
@@ -232,12 +244,18 @@ export default function DailyReportsPage() {
             <select
               value={selectedWork}
               onChange={e => setSelectedWork(e.target.value)}
-              className="h-9 px-3 border border-ink-border rounded-md text-[13px] bg-white focus:outline-none focus:border-brand max-w-[160px]"
+              className="h-9 px-3 border border-ink-border rounded-md text-[13px] bg-white focus:outline-none focus:border-brand max-w-[230px]"
             >
-              <option value="all">All Works</option>
-              {uniqueWorks.map((work: any) => (
-                <option key={work} value={work}>{work}</option>
+              <option value="all">All work types</option>
+              {WORK_CATEGORIES.map((c) => (
+                <optgroup key={c.name} label={c.name}>
+                  <option value={`cat:${c.name}`}>All {c.name}</option>
+                  {c.types.map((t) => (
+                    <option key={t} value={t}>{t}{typeCount(t) ? ` (${typeCount(t)})` : ''}</option>
+                  ))}
+                </optgroup>
               ))}
+              <option value={OTHER_WORK}>Other{typeCount(OTHER_WORK) ? ` (${typeCount(OTHER_WORK)})` : ''}</option>
             </select>
 
             <div className="relative w-full sm:w-[200px]">
@@ -350,6 +368,7 @@ export default function DailyReportsPage() {
                 <thead className="bg-gray-50 border-b border-ink-border">
                   <tr className="text-left text-[11px] uppercase tracking-wider text-ink-muted font-semibold">
                     <th className="px-5 py-3">Employee</th>
+                    <th className="px-5 py-3 text-center">Works done</th>
                     <th className="px-5 py-3 text-center">Total Reports</th>
                     <th className="px-5 py-3 text-center">Total Hours</th>
                     <th className="px-5 py-3 text-center">Completed Tasks</th>
@@ -358,8 +377,8 @@ export default function DailyReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-border">
-                  {isLoading && <tr><td colSpan={6} className="p-10 text-center text-ink-muted">Loading...</td></tr>}
-                  {!isLoading && employeeList.length === 0 && <tr><td colSpan={6} className="p-10 text-center text-ink-muted">No reports found for this selection.</td></tr>}
+                  {isLoading && <tr><td colSpan={7} className="p-10 text-center text-ink-muted">Loading...</td></tr>}
+                  {!isLoading && employeeList.length === 0 && <tr><td colSpan={7} className="p-10 text-center text-ink-muted">No reports found for this selection.</td></tr>}
 
                   {employeeList.map((emp: any) => (
                     <tr key={emp.id} onClick={() => setSelectedEmployee(emp.id)} className="hover:bg-gray-50/50 transition-colors cursor-pointer">
@@ -372,6 +391,7 @@ export default function DailyReportsPage() {
                           </div>
                         </div>
                       </td>
+                      <td className="px-5 py-3 text-center"><span className="font-bold text-green-700">{emp.worksDone.size}</span><span className="text-ink-muted"> / {emp.works.size}</span></td>
                       <td className="px-5 py-3 text-center font-bold text-ink">{emp.totalReports}</td>
                       <td className="px-5 py-3 text-center font-bold text-brand">{round2(emp.totalHours)} hrs</td>
                       <td className="px-5 py-3 text-center"><span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-green-100 text-green-700">{emp.completedTasks} Done</span></td>
@@ -488,6 +508,18 @@ function EmployeeWorkProfile({
     .sort((a, b) => b.hours - a.hours);
 
   const completedWorks = works.filter((w) => w.done).length;
+
+  // How many works of each type (e.g. posters) this person did
+  const byType = new Map<string, { type: string; category: string; works: number; done: number; hours: number }>();
+  for (const w of works) {
+    const t = workTypeOf(w.title);
+    const row = byType.get(t.type) ?? { ...t, works: 0, done: 0, hours: 0 };
+    row.works += 1;
+    if (w.done) row.done += 1;
+    row.hours = round2(row.hours + w.hours);
+    byType.set(t.type, row);
+  }
+  const typeRows = [...byType.values()].sort((a, b) => b.done - a.done || b.works - a.works || a.type.localeCompare(b.type));
   const period = startDate === endDate ? fmtDay(startDate) : `${fmtDay(startDate)} – ${fmtDay(endDate)}`;
 
   return (
@@ -518,6 +550,29 @@ function EmployeeWorkProfile({
         </div>
       </div>
 
+      {/* Work done by type */}
+      <div className="bg-white border border-ink-border rounded-xl shadow-sm p-5">
+        <div className="flex items-baseline justify-between mb-3">
+          <h3 className="text-[14.5px] font-semibold text-ink">Work done by type</h3>
+          <span className="text-[12px] text-ink-muted">Completed / total works in this period</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {typeRows.map((t) => (
+            <div key={t.type} className="rounded-lg border border-ink-border px-3.5 py-3">
+              <div className="text-[13px] font-semibold text-ink truncate" title={t.type}>{t.type}</div>
+              <div className="text-[11px] text-ink-muted truncate">{t.category}</div>
+              <div className="flex items-end justify-between mt-2">
+                <div className="text-[22px] font-bold text-ink leading-none">
+                  <span className="text-green-700">{t.done}</span>
+                  <span className="text-[13px] font-medium text-ink-muted"> / {t.works} done</span>
+                </div>
+                <div className="text-[12px] font-semibold text-ink-muted">{t.hours}h</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* One card per work */}
       {works.map((w, i) => {
         const isOpen = open[w.key] ?? i === 0;
@@ -532,6 +587,7 @@ function EmployeeWorkProfile({
                 <div className="flex items-center gap-2 flex-wrap">
                   <Briefcase className="w-4 h-4 text-brand shrink-0" />
                   <span className="font-semibold text-[14.5px] text-ink">{w.title}</span>
+                  <span className="px-2 py-0.5 rounded bg-gray-100 text-[11px] font-medium text-ink-muted">{workTypeOf(w.title).type}</span>
                   <StatusBadge r={w.done ? { progress: 100 } : w.latest} />
                 </div>
                 <div className="text-[12px] text-ink-muted mt-1">

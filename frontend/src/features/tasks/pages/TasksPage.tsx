@@ -1,4 +1,5 @@
 import { LogDailyReportModal } from '../components/LogDailyReportModal';
+import { WORK_CATEGORIES, OTHER_WORK, formatWorkTitle } from '@/shared/constants/workTypes';
 import { usersService } from '@/features/users/services/users.service';
 import { useAuth } from '@/app/providers/auth-provider';
 import { useState, useEffect } from 'react';
@@ -472,6 +473,8 @@ function NewTaskModal({ open, onClose, onSuccess, defaultCustomerName }: { open:
   const { data: users, isLoading: loadingUsers, isError } = useQuery({ queryKey: ['assignable-users'], queryFn: usersService.assignable });
 
   const [title, setTitle] = useState('');
+  const [workType, setWorkType] = useState('');
+  const [details, setDetails] = useState('');
   const [assignedToId, setAssignedToId] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('MEDIUM');
@@ -482,7 +485,7 @@ function NewTaskModal({ open, onClose, onSuccess, defaultCustomerName }: { open:
 
   useEffect(() => {
     if (defaultCustomerName) {
-      setTitle(`Work for ${defaultCustomerName}`);
+      setDetails(defaultCustomerName);
     }
   }, [defaultCustomerName]);
 
@@ -490,16 +493,18 @@ function NewTaskModal({ open, onClose, onSuccess, defaultCustomerName }: { open:
 
   const submit = async () => {
     setError('');
-    if (title.trim().length < 2) { setError('Title must be at least 2 characters'); return; }
+    if (!workType) { setError('Please choose the work type'); return; }
+    const finalTitle = workType === OTHER_WORK ? title.trim() : formatWorkTitle(workType, details);
+    if (finalTitle.length < 2) { setError('Please enter a work title'); return; }
     setSubmitting(true);
     try {
       await tasksService.create({
-        title: title.trim(),
+        title: finalTitle,
         description: description.trim() || undefined,
         priority, status, assignedToId: assignedToId || undefined,
         dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
       });
-      setTitle(''); setDescription(''); setPriority('MEDIUM'); setStatus('TODO'); setDueAt('');
+      setTitle(''); setWorkType(''); setDetails(''); setDescription(''); setPriority('MEDIUM'); setStatus('TODO'); setDueAt('');
       onSuccess();
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Failed to create');
@@ -517,11 +522,36 @@ function NewTaskModal({ open, onClose, onSuccess, defaultCustomerName }: { open:
         </div>
         <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
           <div>
-            <label className="block text-[13px] text-ink-muted mb-1.5">Work Title *</label>
-            <input value={title} onChange={e => setTitle(e.target.value)} autoFocus
-              placeholder="e.g. Work for Sebin"
-              className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] focus:outline-none focus:border-brand" />
+            <label className="block text-[13px] text-ink-muted mb-1.5">Work Type *</label>
+            <select value={workType} onChange={e => setWorkType(e.target.value)} autoFocus
+              className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white focus:outline-none focus:border-brand">
+              <option value="">— Select work type —</option>
+              {WORK_CATEGORIES.map(c => (
+                <optgroup key={c.name} label={c.name}>
+                  {c.types.map(t => <option key={t} value={t}>{t}</option>)}
+                </optgroup>
+              ))}
+              <option value={OTHER_WORK}>Other (type a custom title)</option>
+            </select>
           </div>
+          {workType === OTHER_WORK ? (
+            <div>
+              <label className="block text-[13px] text-ink-muted mb-1.5">Work Title *</label>
+              <input value={title} onChange={e => setTitle(e.target.value)}
+                placeholder="e.g. Work for Sebin"
+                className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] focus:outline-none focus:border-brand" />
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[13px] text-ink-muted mb-1.5">Client / details</label>
+              <input value={details} onChange={e => setDetails(e.target.value)}
+                placeholder="e.g. Diwali offer for Malabar Foods"
+                className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] focus:outline-none focus:border-brand" />
+              {workType && (
+                <p className="text-[11.5px] text-ink-muted mt-1">Saved as: <b className="text-ink">{formatWorkTitle(workType, details)}</b></p>
+              )}
+            </div>
+          )}
           <div>
             <label className="block text-[13px] text-ink-muted mb-1.5">Instructions / Method</label>
             <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3}
