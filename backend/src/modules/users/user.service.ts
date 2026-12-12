@@ -93,6 +93,7 @@ export const userService = {
       where.OR = [
         { id: actor.id },
         { teamId: actor.teamId ?? '__none__' },
+        { role: { name: 'BDE' } }, // Sales Head sees every BDE
       ];
     } else if (actor.role === 'BDM' || actor.role === 'GM' || actor.role === 'ADMIN' || actor.role === 'CEO') {
       // Admin, CEO, BDM see all users

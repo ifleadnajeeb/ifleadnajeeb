@@ -694,6 +694,12 @@ async function canViewUserLeads(
   });
   if (!target || target.organizationId !== actor.organizationId) return false;
 
+  if (actor.role === 'SALES_HEAD') {
+    const t = await prisma.user.findUnique({ where: { id: targetUserId }, include: { role: true } });
+    if (t?.role?.name === 'BDE') return true;
+    if (actor.teamId && t?.teamId === actor.teamId) return true;
+  }
+
   const subtree = await collectDescendants(actor.id);
   return subtree.includes(targetUserId);
 }

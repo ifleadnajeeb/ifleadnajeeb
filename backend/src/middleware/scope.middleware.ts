@@ -29,13 +29,14 @@ export async function buildScopeFilter(
     }
 
     case 'SALES_HEAD': {
-      if (!user.teamId) {
-        return { where: { assignedToId: user.id } };
-      }
+      // Sales Head sees own team + every BDE in the organization
       const members = await prisma.user.findMany({
         where: {
-          teamId: user.teamId,
           organizationId: user.organizationId,
+          OR: [
+            ...(user.teamId ? [{ teamId: user.teamId }] : []),
+            { role: { name: 'BDE' } },
+          ],
         },
         select: { id: true },
       });
