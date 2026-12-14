@@ -11,6 +11,7 @@ import {
 import { api } from '@/shared/api/client';
 import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
+import { CelebrationsCard } from '@/features/people/ImportantDates';
 
 type Range = 'today' | '7d' | '30d' | 'month' | 'lastMonth';
 interface Employee {
@@ -156,6 +157,10 @@ export default function AdminDashboard() {
 
         <motion.div variants={rise}>
           <Alerts alerts={data?.alerts || []} />
+        </motion.div>
+
+        <motion.div variants={rise}>
+          <CelebrationsCard />
         </motion.div>
 
         <motion.div variants={stagger} className={cn('grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 transition-opacity', isFetching && 'opacity-70')}>

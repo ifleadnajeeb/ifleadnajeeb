@@ -6,6 +6,7 @@ import { usersService, AppUser, ROLE_LABEL, ROLE_COLOR, displayRole } from '../s
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { AccessDenied } from '@/shared/permissions/AccessDenied';
+import { ImportantDatesButton } from '@/features/people/ImportantDates';
 
 export default function UsersPage() {
   const { user } = useAuth();
@@ -40,6 +41,8 @@ export default function UsersPage() {
           </p>
         </div>
 
+        <div className="flex items-center gap-2 flex-wrap">
+        <ImportantDatesButton />
         {/* "+ New User" gated by users:create permission */}
         <CanDo permission="users:create">
           {canCreateRoles && canCreateRoles.length > 0 ? (
@@ -57,6 +60,7 @@ export default function UsersPage() {
             </div>
           )}
         </CanDo>
+        </div>
       </div>
 
       <div className="bg-white border border-ink-border rounded-xl p-3.5 shadow-sm">
