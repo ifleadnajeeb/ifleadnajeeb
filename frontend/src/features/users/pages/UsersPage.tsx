@@ -6,6 +6,7 @@ import { usersService, AppUser, ROLE_LABEL, ROLE_COLOR, displayRole } from '../s
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { AccessDenied } from '@/shared/permissions/AccessDenied';
+import { SetPasswordButton } from '../components/SetPasswordModal';
 import { ImportantDatesButton } from '@/features/people/ImportantDates';
 
 export default function UsersPage() {
@@ -153,6 +154,8 @@ export default function UsersPage() {
                             >
                               <Pencil size={12} /> Edit
                             </button>
+
+                            <SetPasswordButton user={u} />
 
                             <button
                               onClick={() => {
