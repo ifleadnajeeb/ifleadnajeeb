@@ -11,6 +11,7 @@ import { EditLeadModal } from '@/features/leads/components/EditLeadModal';
 import { WhatsAppModal } from '@/features/leads/components/WhatsAppModal';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { cn } from '@/shared/utils/cn';
+import { api } from '@/shared/api/client';
 
 type View = 'all' | 'mine' | 'hot' | 'overdue';
 
@@ -74,10 +75,19 @@ export default function UserPanelPage() {
     ? (data as any)?.data.find((l: Lead) => l.id === followupLead) ?? null
     : null;
 
+  const { data: panelOwner } = useQuery({
+    queryKey: ['user-name', userId],
+    queryFn: async () => (await api.get(`/users/${userId}`)).data?.data,
+    enabled: !!userId && !passedName,
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+
   const ownerName =
     passedName ||
+    (panelOwner as any)?.name ||
     (data as any)?.data?.[0]?.assignedTo?.name ||
-    "user's";
+    'this user';
 
   return (
     <div className="space-y-4 pb-24">

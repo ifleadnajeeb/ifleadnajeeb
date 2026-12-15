@@ -689,6 +689,12 @@ async function canViewUserLeads(
   if (actor.role === 'ADMIN' || actor.role === 'CEO') return true;
   if (actor.role === 'BDE') return false;
 
+  if (actor.role === 'BDM' || actor.role === 'OP_MANAGER') {
+    // GM sees every user's panel in the organization
+    const t = await prisma.user.findUnique({ where: { id: targetUserId }, select: { organizationId: true } });
+    return !!t && t.organizationId === actor.organizationId;
+  }
+
   const target = await prisma.user.findUnique({
     where: { id: targetUserId },
   });

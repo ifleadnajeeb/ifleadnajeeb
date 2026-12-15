@@ -18,15 +18,9 @@ export async function buildScopeFilter(
     case 'OP_MANAGER':
       return { where: { organizationId: user.organizationId } };
 
-    case 'BDM': {
-      const ids = await getDescendantUserIds(user.id);
-      return {
-        where: {
-          organizationId: user.organizationId,
-          assignedToId: { in: ids },
-        },
-      };
-    }
+    case 'BDM':
+      // GM sees all leads in the organization
+      return { where: { organizationId: user.organizationId } };
 
     case 'SALES_HEAD': {
       // Sales Head sees own team + every BDE in the organization
