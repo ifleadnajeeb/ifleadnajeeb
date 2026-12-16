@@ -538,7 +538,7 @@ export default function CustomersPage() {
 
             {!isLoading && displayedCustomers.length > 0 && (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm min-w-[1100px]">
+                <table className="w-full text-sm min-w-[1300px]">
                   <thead className="bg-ink-bg">
                     <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
                       {canDelete && (
@@ -551,6 +551,7 @@ export default function CustomersPage() {
                       <th className="px-4 py-3">Business</th>
                       <th className="px-4 py-3">Workflow</th>
                       <th className="px-4 py-3">Payments</th>
+                      <th className="px-4 py-3">Notes</th>
                       <th className="px-4 py-3">Work Dates</th>
                       <th className="px-4 py-3">Created</th>
                       {canDelete && <th className="px-4 py-3 w-12"></th>}
@@ -590,6 +591,13 @@ export default function CustomersPage() {
                               </div>
                             ) : (
                               <span className="text-[12px] text-ink-muted italic">No payments</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 max-w-[220px]">
+                            {c.notes ? (
+                              <p title={c.notes} className="text-[12px] text-ink line-clamp-3 whitespace-pre-line break-words">{c.notes}</p>
+                            ) : (
+                              <span className="text-[12px] text-ink-muted italic">No notes</span>
                             )}
                           </td>
                           <td className="px-4 py-3"><WorkDates start={s.startDate} end={s.endDate} done={s.workDone} /></td>
@@ -1224,7 +1232,7 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
     try { await customersService.update(customerId, d as any); qc.invalidateQueries({ queryKey: ['customer', customerId] }); qc.invalidateQueries({ queryKey: ['customers'] }); setEditingProfile(false); setToast('Customer details saved'); } catch (e: any) { setProfileError(e?.response?.data?.error?.message || e?.response?.data?.message || 'Could not save details.'); } finally { setSavingProfile(false); }
   };
 
-  const saveNote = async () => { setSavingNote(true); try { await customersService.update(customerId, { notes: noteText }); qc.invalidateQueries({ queryKey: ['customer', customerId] }); setIsEditingNote(false); setToast('Notes saved'); } catch { setToast('Could not save notes'); } finally { setSavingNote(false); } };
+  const saveNote = async () => { setSavingNote(true); try { await customersService.update(customerId, { notes: noteText }); qc.invalidateQueries({ queryKey: ['customer', customerId] }); qc.invalidateQueries({ queryKey: ['customers'] }); setIsEditingNote(false); setToast('Notes saved'); } catch { setToast('Could not save notes'); } finally { setSavingNote(false); } };
 
   const stepDoneAll = (st: string) => wf.isPackage && !isPaymentStep(st) ? wf.services.every((svc) => wf.svcDone[svcStepKey(svc, st)]) : !!wf.stepMap[st]?.completed;
   const firstOpenIdx = workflowSteps.findIndex((s) => !stepDoneAll(s));
