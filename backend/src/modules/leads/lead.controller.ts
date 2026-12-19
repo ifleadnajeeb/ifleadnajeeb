@@ -50,6 +50,13 @@ export const leadController = {
     } catch (err) { next(err); }
   },
 
+  async bulkCreate(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const out = await leadService.bulkCreate(req, req.body);
+      res.status(201).json(out);
+    } catch (err) { next(err); }
+  },
+
   // Follow-up and facts (helpers live in lead.followup.ts and lead.facts.ts)
   async followup(req: AuthRequest, res: Response, next: NextFunction) {
     try { res.json(await completeFollowup(req, req.params.id, req.body)); } catch (err) { next(err); }

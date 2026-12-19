@@ -1,13 +1,25 @@
 import { prisma } from '../../config/database.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { buildScopeFilter } from '../../middleware/scope.middleware.js';
-import { NotFoundError } from '../../shared/errors.js';
+import { NotFoundError, ValidationError } from '../../shared/errors.js';
 import { awardXp } from '../missions/missions.service.js';
 
 /**
  * Result → [new status, suggested next action, days until next follow-up, XP]
  * Mirrors the demo's rule table. The result drives everything.
  */
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+function istDateTime(date: string, time: string): Date {
+  const [h = '10', m = '30'] = time.split(':');
+  const hh = h.padStart(2, '0');
+  const mm = m.padStart(2, '0');
+  const d = new Date(`${date}T${hh}:${mm}:00+05:30`);
+  if (isNaN(d.getTime())) {
+    throw new ValidationError('Invalid follow-up date or time');
+  }
+  return d;
+}
+
 export const RESULT_RULES: Record<
   string,
   { status: string; nextAction: string; days: number; xp: number; closes: boolean }
@@ -57,18 +69,15 @@ export async function completeFollowup(
   // Compute next follow-up date
   let nextDate: Date | null = null;
   if (!rule.closes && body.nextDate) {
-    nextDate = new Date(body.nextDate);
-    if (body.nextTime) {
-      const [h, m] = body.nextTime.split(':').map(Number);
-      nextDate.setHours(h, m, 0, 0);
-    } else {
-      nextDate.setHours(10, 30, 0, 0);
-    }
+    // Picked date + time are India time (IST)
+    nextDate = istDateTime(
+      String(body.nextDate).slice(0, 10),
+      body.nextTime || '10:30');
   } else if (!rule.closes && rule.days > 0) {
-    nextDate = new Date();
-    nextDate.setDate(nextDate.getDate() + rule.days);
-    nextDate.setHours(10, 30, 0, 0);
-  }
+    const ist = new Date(Date.now() + IST_OFFSET_MS);
+    ist.setUTCDate(ist.getUTCDate() + rule.days);
+    nextDate = istDateTime(
+      ist.toISOString().slice(0, 10), '10:30');  }
 
   const statusChanged = lead.status !== rule.status;
 
