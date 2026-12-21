@@ -11,7 +11,7 @@ import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { useAuth } from '@/app/providers/auth-provider';
-import { TargetsView, TargetsSummary, thisMonth } from '@/features/targets/TargetsPanel';
+import { TargetsView, targetsApi, thisMonth } from '@/features/targets/TargetsPanel';
 import { Target as TargetIcon } from 'lucide-react';
 
 // ═════════════════════════════════════════════════════════════
@@ -809,6 +809,9 @@ function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id
   const { data: allCustomers, isLoading, isError, refetch, isFetching } = useQuery({ queryKey: ['customers', 'report-all'], queryFn: fetchAllCustomers });
   const qc = useQueryClient();
   const { data: expenses = [], isLoading: expensesLoading } = useQuery({ queryKey: ['customers', 'expenses'], queryFn: fetchExpenses });
+  // Sales target card: the chosen month (or the current month for "All Time")
+  const targetMonth = month === 'ALL' ? thisMonth() : month;
+  const { data: targetData } = useQuery({ queryKey: ['targets', targetMonth], queryFn: () => targetsApi.overview(targetMonth) });
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
 
@@ -899,7 +902,13 @@ function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id
   if (isLoading || expensesLoading) return <div className="space-y-4"><div className="grid grid-cols-1 md:grid-cols-3 gap-4">{[0, 1, 2].map((i) => <div key={i} className="cp-skeleton h-28 rounded-xl" />)}</div><div className="cp-skeleton h-6 w-56 rounded" /><div className="grid grid-cols-1 lg:grid-cols-3 gap-4">{[0, 1, 2].map((i) => <div key={i} className="cp-skeleton h-44 rounded-xl" />)}</div></div>;
   if (isError) return <div className="bg-white border border-red-200 rounded-xl p-8 text-center cp-fade-up"><AlertCircle className="w-8 h-8 text-red-500 mx-auto mb-2" /><p className="text-ink font-medium">Could not load the financial report.</p><button onClick={() => refetch()} className="mt-3 px-4 py-2 rounded-md bg-brand text-white text-[13px]">Try again</button></div>;
 
+  const targetRows = (targetData?.business || []).filter((b) => reportType === 'ALL' || b.businessType === reportType);
+  const salesTarget = targetRows.reduce((a, b) => a + b.target.amount, 0);
+  const targetCollected = targetRows.reduce((a, b) => a + b.achieved.amount, 0);
+  const targetPct = salesTarget > 0 ? Math.round((targetCollected / salesTarget) * 100) : 0;
+  const targetMonthName = monthLabel(targetMonth);
   const kpis = [
+    { label: 'Sales Target', value: salesTarget, icon: TargetIcon, tone: 'text-brand', iconTone: 'text-brand', bg: 'bg-red-50', sub: salesTarget > 0 ? `${inr(targetCollected)} collected · ${targetPct}% · ${targetMonthName}` : `No target set for ${targetMonthName}` },
     isAll ? { label: 'Total Gross Value', value: reportStats.totalValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${reportStats.clients} clients` } : { label: 'New Contracts Value', value: periodValue, icon: Briefcase, tone: 'text-ink', iconTone: 'text-blue-500', bg: 'bg-blue-50', sub: `${periodClients} new clients this month` },
     { label: isAll ? 'Total Amount Collected' : 'Collected This Month', value: periodPaid, icon: TrendingUp, tone: 'text-green-600', iconTone: 'text-green-600', bg: 'bg-green-50', sub: isAll ? `${reportStats.fullyPaid} fully paid` : `${periodPayments.length} payments received` },
     { label: 'Total Pending Balance', value: reportStats.totalPending, icon: IndianRupee, tone: 'text-red-500', iconTone: 'text-red-500', bg: 'bg-red-50', sub: isAll ? `${reportStats.clients - reportStats.fullyPaid} with balance / not set` : 'All clients, as of today' },
@@ -930,13 +939,11 @@ function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id
         </div>
       </div>
 
-      <TargetsSummary month={isAll ? thisMonth() : month} onManage={onManageTargets} />
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         {kpis.map((k, i) => (
           <div key={`${k.label}-${month}`} className="group bg-white border border-ink-border rounded-xl p-5 shadow-sm relative overflow-hidden hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up" style={{ animationDelay: `${i * 80}ms` }}>
             <div className={cn('absolute -top-6 -right-6 w-28 h-28 rounded-full transition-transform duration-500 group-hover:scale-125', k.bg)} />
-            <div className="relative"><div className={cn('flex items-center gap-2.5 mb-2', k.iconTone)}><k.icon className="w-5 h-5" /><h3 className={cn('font-semibold text-[14px]', i === 0 ? 'text-ink-muted' : '')}>{k.label}</h3></div><p className={cn('text-2xl font-bold', k.tone)}>{k.value < 0 && '−'}<Money value={Math.abs(k.value)} /></p><p className="text-[12px] text-ink-muted mt-1">{k.sub}</p></div>
+            <div className="relative"><div className={cn('flex items-center gap-2.5 mb-2', k.iconTone)}><k.icon className="w-5 h-5" /><h3 className={cn('font-semibold text-[14px]', k.label === 'Total Gross Value' || k.label === 'New Contracts Value' ? 'text-ink-muted' : '')}>{k.label}</h3></div><p className={cn('text-2xl font-bold', k.tone)}>{k.value < 0 && '−'}<Money value={Math.abs(k.value)} /></p><p className="text-[12px] text-ink-muted mt-1">{k.sub}</p></div>
           </div>
         ))}
       </div>
