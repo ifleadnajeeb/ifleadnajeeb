@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/app/providers/auth-provider';
+import { MyTargetCard } from '@/features/targets/TargetsPanel';
 import { missionsService } from '@/features/missions/pages/missions.service';
 import { Target, Flame, Sparkles, TrendingUp } from 'lucide-react';
 
@@ -24,6 +25,8 @@ export default function BDEDashboard() {
           })}
         </p>
       </div>
+
+      <MyTargetCard />
 
       <div className="bg-gradient-to-br from-brand to-brand-hover text-white rounded-2xl p-5 shadow-md">
         <div className="flex items-center justify-between mb-3">

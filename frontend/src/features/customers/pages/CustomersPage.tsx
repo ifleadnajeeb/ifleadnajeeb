@@ -11,6 +11,8 @@ import { usersService, AppUser } from '@/features/users/services/users.service';
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { useAuth } from '@/app/providers/auth-provider';
+import { TargetsView, TargetsSummary, thisMonth } from '@/features/targets/TargetsPanel';
+import { Target as TargetIcon } from 'lucide-react';
 
 // ═════════════════════════════════════════════════════════════
 //  Config
@@ -429,7 +431,7 @@ export default function CustomersPage() {
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'LIST' | 'ADMIN_REPORTS'>('LIST');
+  const [viewMode, setViewMode] = useState<'LIST' | 'ADMIN_REPORTS' | 'TARGETS'>('LIST');
   const [filterType, setFilterType] = useState<'ALL' | BusinessType>('ALL');
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -482,12 +484,15 @@ export default function CustomersPage() {
         <div className="flex items-center gap-2">
           {canSeeReports && (
             <div className="relative flex bg-gray-100 p-1 rounded-lg border border-ink-border">
-              <span className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md bg-white shadow-sm transition-transform duration-300 ease-out" style={{ transform: viewMode === 'LIST' ? 'translateX(0)' : 'translateX(100%)' }} />
+              <span className="absolute top-1 bottom-1 left-1 w-28 rounded-md bg-white shadow-sm transition-transform duration-300 ease-out" style={{ transform: `translateX(${viewMode === 'LIST' ? 0 : viewMode === 'ADMIN_REPORTS' ? 100 : 200}%)` }} />
               <button onClick={() => setViewMode('LIST')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'LIST' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
                 <LayoutList className="w-4 h-4" /> List
               </button>
               <button onClick={() => setViewMode('ADMIN_REPORTS')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'ADMIN_REPORTS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
                 <BarChart2 className="w-4 h-4" /> Reports
+              </button>
+              <button onClick={() => setViewMode('TARGETS')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'TARGETS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
+                <TargetIcon className="w-4 h-4" /> Targets
               </button>
             </div>
           )}
@@ -636,7 +641,7 @@ export default function CustomersPage() {
           </div>
         </div>
       ) : (
-        <AdminReports key="reports" onOpenCustomer={setSelected} />
+        viewMode === 'TARGETS' ? <TargetsView key="targets" /> : <AdminReports key="reports" onOpenCustomer={setSelected} onManageTargets={() => setViewMode('TARGETS')} />
       )}
 
       {createOpen && <CreateCustomerModal onClose={() => setCreateOpen(false)} onSuccess={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }} />}
@@ -794,7 +799,7 @@ function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: 
   );
 }
 
-function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void }) {
+function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id: string) => void; onManageTargets?: () => void }) {
   const [reportType, setReportType] = useState<'ALL' | BusinessType>('ALL');
   const [reportSearch, setReportSearch] = useState('');
   const [month, setMonth] = useState<string>('ALL');
@@ -923,6 +928,8 @@ function AdminReports({ onOpenCustomer }: { onOpenCustomer: (id: string) => void
           <button onClick={() => setMonth('ALL')} className={cn('h-9 px-3 rounded-md text-[13px] font-medium border transition-all', isAll ? 'bg-brand text-white border-brand' : 'border-ink-border text-ink-muted hover:bg-gray-50')}>All Time</button>
         </div>
       </div>
+
+      <TargetsSummary month={isAll ? thisMonth() : month} onManage={onManageTargets} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         {kpis.map((k, i) => (

@@ -1,5 +1,6 @@
 import { Users, Flame, Clock, TrendingUp, AlertCircle } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
+import { MyTargetCard } from '@/features/targets/TargetsPanel';
 import { CelebrationsCard } from '@/features/people/ImportantDates';
 
 const TEAM = [
@@ -26,6 +27,8 @@ export default function BDMDashboard() {
           {user?.name} · {TEAM.length} team members
         </p>
       </div>
+
+      <MyTargetCard />
 
       <CelebrationsCard />
 
