@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Target, ChevronLeft, ChevronRight, Edit2, Check, X, Briefcase, Users, TrendingUp } from 'lucide-react';
 import { api } from '@/shared/api/client';
 import { cn } from '@/shared/utils/cn';
+import { motion } from 'framer-motion';
+import { TargetKpis, PeopleBulletChart, TargetTrendChart, ChartCard, Ring, CountUp } from './TargetCharts';
 
 // ═════════════════════════════════════════════════════════════
 //  Monthly sales targets
@@ -136,13 +138,21 @@ export function TargetsView() {
 
       {data && (
         <>
+          {(() => {
+            const bizT = data.business.reduce((a, b) => a + b.target.amount, 0);
+            const bizA = data.business.reduce((a, b) => a + b.achieved.amount, 0);
+            return bizT > 0
+              ? <TargetKpis target={bizT} collected={bizA} label={`all businesses · ${monthLabel(month)}`} />
+              : <TargetKpis target={team.t} collected={team.a} label={`team total · ${monthLabel(month)}`} />;
+          })()}
+
           <section>
             <h3 className="text-[15px] font-semibold text-ink mb-3 flex items-center gap-2"><Briefcase className="w-4 h-4 text-brand" /> Business targets</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {data.business.map((b) => {
+              {data.business.map((b, bi) => {
                 const key = `BUSINESS:${b.businessType}`;
                 return (
-                  <div key={b.businessType} className="bg-white border border-ink-border rounded-xl p-4 shadow-sm space-y-3">
+                  <motion.div key={b.businessType} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + bi * 0.07 }} className="bg-white border border-ink-border rounded-xl p-4 shadow-sm space-y-3 hover:shadow-md transition-shadow">
                     <div className="flex items-center justify-between">
                       <span className="text-[13.5px] font-semibold text-ink">{TYPE_LABEL[b.businessType] || b.businessType}</span>
                       {editing !== key && <button onClick={() => setEditing(key)} className="text-[12px] text-brand hover:underline font-medium flex items-center gap-1"><Edit2 className="w-3 h-3" /> {b.target.amount ? 'Edit' : 'Set target'}</button>}
@@ -150,13 +160,29 @@ export function TargetsView() {
                     {editing === key ? (
                       <GoalEditor initial={b.target} onCancel={() => setEditing(null)} onSave={(g) => save('BUSINESS', b.businessType, TYPE_LABEL[b.businessType], g)} />
                     ) : (
-                      <Progress achieved={b.achieved.amount} target={b.target.amount} />
+                      <div className="flex items-center gap-4">
+                        <Ring value={pct(b.achieved.amount, b.target.amount)} size={64} stroke={7} />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[18px] font-bold text-ink leading-tight"><CountUp value={b.achieved.amount} /></p>
+                          <p className="text-[12px] text-ink-muted">{b.target.amount > 0 ? <>of {inr(b.target.amount)} target</> : <i>no target set</i>}</p>
+                          {b.target.amount > 0 && <p className={cn('text-[11.5px] mt-0.5 font-medium', b.achieved.amount >= b.target.amount ? 'text-green-600' : 'text-red-500')}>{b.achieved.amount >= b.target.amount ? `+${inr(b.achieved.amount - b.target.amount)} over target` : `${inr(b.target.amount - b.achieved.amount)} remaining`}</p>}
+                        </div>
+                      </div>
                     )}
-                  </div>
+                  </motion.div>
                 );
               })}
             </div>
           </section>
+
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <ChartCard title={<>Person progress <span className="text-[12px] font-normal text-ink-muted">· {monthLabel(month)}</span></>} delay={0.15}>
+              <PeopleBulletChart people={people} />
+            </ChartCard>
+            <ChartCard title={<>Monthly trend <span className="text-[12px] font-normal text-ink-muted">· all businesses, last 6 months</span></>} delay={0.22}>
+              <TargetTrendChart endMonth={month} fetcher={targetsApi.overview} />
+            </ChartCard>
+          </div>
 
           <section className="bg-white border border-ink-border rounded-xl shadow-sm overflow-hidden">
             <div className="px-4 py-3 border-b border-ink-border flex items-center justify-between flex-wrap gap-2">

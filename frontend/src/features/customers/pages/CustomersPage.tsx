@@ -12,6 +12,7 @@ import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { useAuth } from '@/app/providers/auth-provider';
 import { TargetsView, targetsApi, thisMonth } from '@/features/targets/TargetsPanel';
+import { PeopleBulletChart, TargetTrendChart, ChartCard } from '@/features/targets/TargetCharts';
 import { Target as TargetIcon } from 'lucide-react';
 
 // ═════════════════════════════════════════════════════════════
@@ -946,6 +947,16 @@ function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id
             <div className="relative"><div className={cn('flex items-center gap-2.5 mb-2', k.iconTone)}><k.icon className="w-5 h-5" /><h3 className={cn('font-semibold text-[14px]', k.label === 'Total Gross Value' || k.label === 'New Contracts Value' ? 'text-ink-muted' : '')}>{k.label}</h3></div><p className={cn('text-2xl font-bold', k.tone)}>{k.value < 0 && '−'}<Money value={Math.abs(k.value)} /></p><p className="text-[12px] text-ink-muted mt-1">{k.sub}</p></div>
           </div>
         ))}
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <ChartCard title={<>Target vs collected <span className="text-[12px] font-normal text-ink-muted">· {reportType === 'ALL' ? 'all businesses' : TYPE_LABEL[reportType]}, last 6 months</span></>} delay={0.1}
+          right={onManageTargets && <button onClick={onManageTargets} className="text-[12.5px] text-brand hover:underline font-medium">Set / edit targets</button>}>
+          <TargetTrendChart endMonth={targetMonth} businessType={reportType} fetcher={targetsApi.overview} />
+        </ChartCard>
+        <ChartCard title={<>Person progress <span className="text-[12px] font-normal text-ink-muted">· {targetMonthName}</span></>} delay={0.18}>
+          <PeopleBulletChart people={targetData?.people || []} />
+        </ChartCard>
       </div>
 
       <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm cp-fade-up" style={{ animationDelay: '240ms' }}>
