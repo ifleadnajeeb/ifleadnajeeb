@@ -98,6 +98,10 @@ function fmtDate(iso?: string) {
 }
 
 type Payment = { step: string; amount: number; date: string };
+type Installment = { n: number; amount: number; date: string };
+// Extra advances are stored as "<step>#<n>|amount|date" (n = 2, 3, …); the first stays "<step>|amount|date"
+const INST_SEP = '#';
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 const svcStepKey = (service: string, step: string) => `SVC::${service}::${step}`;
 
 function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINESS_SOLUTION', serviceType?: string | null) {
@@ -105,6 +109,7 @@ function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINES
   let totalPaid = 0;
   const stepMap: Record<string, { completed: boolean; amount?: number; date?: string }> = {};
   const payments: Payment[] = [];
+  const installments: Record<string, Installment[]> = {};
   let startDate = '';
   let endDate = '';
 
@@ -122,9 +127,13 @@ function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINES
     } else if (s.includes('|')) {
       const [name, amt, date] = s.split('|');
       const amount = Number(amt) || 0;
-      stepMap[name] = { completed: true, amount, date: date || '' };
+      const hashAt = name.lastIndexOf(INST_SEP);
+      const n = hashAt > 0 ? Number(name.slice(hashAt + 1)) : 1;
+      const base = hashAt > 0 && n > 1 ? name.slice(0, hashAt) : name;
+      if (base === name) stepMap[name] = { completed: true, amount, date: date || '' };
+      (installments[base] ||= []).push({ n: base === name ? 1 : n, amount, date: date || '' });
       totalPaid += amount;
-      if (amount > 0) payments.push({ step: name, amount, date: date || '' });
+      if (amount > 0) payments.push({ step: base === name ? name : `${base} (${ordinal(n)})`, amount, date: date || '' });
     } else {
       stepMap[s] = { completed: true };
     }
@@ -160,7 +169,7 @@ function parseWorkflowData(steps: string[] = [], businessType: string = 'BUSINES
   const workDone = isPackage ? svcProgress.every((x) => x.done === x.total) : !!stepMap[flow[flow.length - 1]]?.completed;
 
   return {
-    totalValue, totalPaid, pending, stepMap, payments, totalSteps, completedCount, collectedPct, payStatus, startDate, endDate, workDone,
+    totalValue, totalPaid, pending, stepMap, payments, installments, totalSteps, completedCount, collectedPct, payStatus, startDate, endDate, workDone,
     services, isPackage, workSteps, svcDone, svcProgress,
   };
 }
@@ -1142,6 +1151,9 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
   const [localSteps, setLocalSteps] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [payDate, setPayDate] = useState(todayISO());
+  // Advance installments: which one is being edited / the "add another" form
+  const [instEdit, setInstEdit] = useState<{ step: string; n: number; amount: string; date: string } | null>(null);
+  const [instAdd, setInstAdd] = useState<{ step: string; amount: string; date: string } | null>(null);
 
   const { data, isLoading, isError } = useQuery({ queryKey: ['customer', customerId], queryFn: () => customersService.get(customerId) });
   const { data: worksData } = useQuery({ queryKey: ['customer-works', customerId], queryFn: () => tasksService.list({ pageSize: 50 } as any) });
@@ -1172,7 +1184,36 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
     setBusyStep(key); await saveSteps(next, `${svc}: ${step} ${done ? 'marked not done' : 'done'}`); setBusyStep(null);
   };
 
-  const withoutStep = (steps: string[], step: string) => steps.filter((s) => s !== step && !s.startsWith(`${step}|`));
+  const withoutStep = (steps: string[], step: string) => steps.filter((s) => s !== step && !s.startsWith(`${step}|`) && !s.startsWith(`${step}${INST_SEP}`));
+  const instKey = (step: string, n: number) => (n === 1 ? step : `${step}${INST_SEP}${n}`);
+  const instsOf = (step: string) => [...(wf.installments[step] || [])].sort((a, b) => a.n - b.n);
+  const instTotal = (step: string) => instsOf(step).reduce((a, x) => a + x.amount, 0);
+
+  // Save a new or edited advance installment (amount + date)
+  const saveInstallment = async (step: string, n: number, amountStr: string, date: string, isNew: boolean) => {
+    setStepError(null);
+    const amount = Number(amountStr);
+    if (!amount || amount <= 0) { setStepError({ step, msg: 'Enter a valid amount.' }); return false; }
+    if (!date) { setStepError({ step, msg: 'Pick the date the advance was received.' }); return false; }
+    const old = isNew ? 0 : (instsOf(step).find((x) => x.n === n)?.amount || 0);
+    const room = Math.max(0, wf.totalValue - (wf.totalPaid - old));
+    if (wf.totalValue > 0 && amount > room) { setStepError({ step, msg: `Amount is more than the pending balance (${inr(room)}).` }); return false; }
+    const key = instKey(step, n);
+    const next = [...localSteps.filter((x) => !x.startsWith(`${key}|`) && x !== key), `${key}|${amount}|${date}`];
+    setBusyStep(step);
+    const ok = await saveSteps(next, isNew ? `${ordinal(n)} advance of ${inr(amount)} added` : `${ordinal(n)} advance updated`);
+    setBusyStep(null);
+    return ok;
+  };
+
+  const deleteInstallment = async (step: string, n: number) => {
+    const it = instsOf(step).find((x) => x.n === n); if (!it) return;
+    if (!window.confirm(`Delete the ${ordinal(n)} advance of ${inr(it.amount)} (${fmtDate(it.date)})?`)) return;
+    const key = instKey(step, n);
+    setBusyStep(step);
+    await saveSteps(localSteps.filter((x) => !x.startsWith(`${key}|`)), `${ordinal(n)} advance deleted`);
+    setBusyStep(null);
+  };
   const pendingExcluding = (step: string) => Math.max(0, wf.totalValue - (wf.totalPaid - (wf.stepMap[step]?.amount || 0)));
 
   const recordPayment = async (step: string, amount: number) => {
@@ -1187,7 +1228,7 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
 
   const onStepClick = async (step: string) => {
     setStepError(null); const info = wf.stepMap[step];
-    if (info?.completed) { if (info.amount && !window.confirm(`Remove the ${inr(info.amount)} payment recorded for "${step}"?`)) return; setBusyStep(step); await saveSteps(withoutStep(localSteps, step), `${step} marked as not done`); setBusyStep(null); return; }
+    if (info?.completed) { const all = instTotal(step) || info.amount || 0; const cnt = instsOf(step).length; if (all && !window.confirm(cnt > 1 ? `Remove all ${cnt} advances (${inr(all)} in total) recorded for "${step}"?` : `Remove the ${inr(all)} payment recorded for "${step}"?`)) return; setBusyStep(step); await saveSteps(withoutStep(localSteps, step), `${step} marked as not done`); setBusyStep(null); return; }
     if (isPaymentStep(step)) {
       if (isBalanceStep(step)) {
         if (wf.totalValue <= 0) { setStepError({ step, msg: 'Set the Total Contract Value first.' }); return; }
@@ -1319,8 +1360,41 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
                         <div className="flex items-start gap-3 flex-1">
                           <button onClick={() => onStepClick(step)} disabled={isBusy} className={cn("mt-0.5 w-5 h-5 shrink-0 rounded flex items-center justify-center border transition-colors", isDone ? "bg-green-500 border-green-500 text-white" : isFirstOpen ? "border-brand ring-4 ring-brand/10" : "border-gray-300 hover:border-brand")}>{isBusy ? <RotateCcw className="w-3 h-3 animate-spin" /> : isDone ? <Check className="w-3.5 h-3.5" /> : null}</button>
                           <div>
-                            <div className="flex items-center gap-2"><span className={cn("text-[13.5px] font-semibold", isDone ? "text-green-800" : "text-ink")}>{step}</span>{isDone && wf.stepMap[step]?.amount ? (<span className="px-2 py-0.5 rounded-full bg-green-200 text-green-900 text-[11px] font-bold">{inr(wf.stepMap[step].amount!)}</span>) : null}</div>
-                            {isDone && wf.stepMap[step]?.date && <p className="text-[11.5px] text-green-700/70 mt-0.5">Paid on {fmtDate(wf.stepMap[step].date)}</p>}
+                            <div className="flex items-center gap-2"><span className={cn("text-[13.5px] font-semibold", isDone ? "text-green-800" : "text-ink")}>{step}</span>{isDone && (instTotal(step) || wf.stepMap[step]?.amount) ? (<span className="px-2 py-0.5 rounded-full bg-green-200 text-green-900 text-[11px] font-bold">{inr(instTotal(step) || wf.stepMap[step].amount!)}</span>) : null}</div>
+                            {isDone && isPay && !isBal && wf.stepMap[step]?.amount ? (
+                              <div className="mt-2 space-y-1.5">
+                                {instsOf(step).map((it) => instEdit && instEdit.step === step && instEdit.n === it.n ? (
+                                  <div key={it.n} className="flex flex-wrap items-center gap-2 bg-white border border-green-200 rounded-md p-2">
+                                    <span className="text-[12px] font-medium text-ink w-[78px]">{ordinal(it.n)} advance</span>
+                                    <input type="number" min={0} autoFocus value={instEdit.amount} onChange={(e) => setInstEdit({ ...instEdit, amount: e.target.value })} placeholder="Amount (₹)" className="h-8 px-2 w-28 text-[12.5px] border border-ink-border rounded focus:outline-none focus:border-brand" />
+                                    <input type="date" value={instEdit.date} onChange={(e) => setInstEdit({ ...instEdit, date: e.target.value })} className="h-8 px-2 text-[12.5px] border border-ink-border rounded focus:outline-none focus:border-brand" />
+                                    <button onClick={async () => { if (await saveInstallment(step, it.n, instEdit.amount, instEdit.date, false)) setInstEdit(null); }} disabled={isBusy} className="h-8 px-3 bg-brand text-white text-[12px] font-medium rounded hover:bg-brand-hover disabled:opacity-50">Save</button>
+                                    <button onClick={() => { setInstEdit(null); setStepError(null); }} className="h-8 px-3 border border-ink-border text-[12px] rounded hover:bg-gray-50">Cancel</button>
+                                  </div>
+                                ) : (
+                                  <div key={it.n} className="flex items-center gap-2 text-[12px] bg-white/70 border border-green-100 rounded-md px-2.5 py-1.5">
+                                    <span className="font-medium text-green-900 w-[78px]">{ordinal(it.n)} advance</span>
+                                    <span className="font-semibold text-green-800">{inr(it.amount)}</span>
+                                    <span className="text-green-700/70">· {it.date ? `Added on ${fmtDate(it.date)}` : 'No date'}</span>
+                                    <span className="ml-auto flex items-center gap-1">
+                                      <button onClick={() => { setInstAdd(null); setStepError(null); setInstEdit({ step, n: it.n, amount: String(it.amount), date: it.date || todayISO() }); }} disabled={isBusy} title="Edit amount / date" className="w-7 h-7 rounded text-ink-muted hover:text-brand hover:bg-brand-light flex items-center justify-center"><Edit2 className="w-3.5 h-3.5" /></button>
+                                      {it.n > 1 && <button onClick={() => deleteInstallment(step, it.n)} disabled={isBusy} title="Delete this advance" className="w-7 h-7 rounded text-ink-muted hover:text-red-600 hover:bg-red-50 flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button>}
+                                    </span>
+                                  </div>
+                                ))}
+                                {instAdd && instAdd.step === step ? (
+                                  <div className="flex flex-wrap items-center gap-2 bg-white border border-brand/30 rounded-md p-2">
+                                    <span className="text-[12px] font-medium text-ink w-[78px]">{ordinal(Math.max(...instsOf(step).map((x) => x.n)) + 1)} advance</span>
+                                    <input type="number" min={0} autoFocus value={instAdd.amount} onChange={(e) => setInstAdd({ ...instAdd, amount: e.target.value })} placeholder="Amount (₹)" className="h-8 px-2 w-28 text-[12.5px] border border-ink-border rounded focus:outline-none focus:border-brand" />
+                                    <input type="date" value={instAdd.date} onChange={(e) => setInstAdd({ ...instAdd, date: e.target.value })} className="h-8 px-2 text-[12.5px] border border-ink-border rounded focus:outline-none focus:border-brand" />
+                                    <button onClick={async () => { if (await saveInstallment(step, Math.max(...instsOf(step).map((x) => x.n)) + 1, instAdd.amount, instAdd.date, true)) setInstAdd(null); }} disabled={isBusy || !instAdd.amount} className="h-8 px-3 bg-brand text-white text-[12px] font-medium rounded hover:bg-brand-hover disabled:opacity-50">Add</button>
+                                    <button onClick={() => { setInstAdd(null); setStepError(null); }} className="h-8 px-3 border border-ink-border text-[12px] rounded hover:bg-gray-50">Cancel</button>
+                                  </div>
+                                ) : (
+                                  <button onClick={() => { setInstEdit(null); setStepError(null); setInstAdd({ step, amount: '', date: payDate || todayISO() }); }} disabled={isBusy || (wf.totalValue > 0 && wf.pending <= 0)} title={wf.totalValue > 0 && wf.pending <= 0 ? 'Fully paid' : undefined} className="text-[12px] text-brand font-medium hover:underline disabled:opacity-40 disabled:no-underline">+ Add another advance</button>
+                                )}
+                              </div>
+                            ) : isDone && wf.stepMap[step]?.date ? <p className="text-[11.5px] text-green-700/70 mt-0.5">Paid on {fmtDate(wf.stepMap[step].date)}</p> : null}
                             {!isDone && isPay && !isBal && (<div className="mt-2 flex items-center gap-2"><input type="number" value={stepPayments[step] || ''} onChange={(e) => setStepPayments({ ...stepPayments, [step]: e.target.value })} placeholder={`Amount (₹)`} className="h-8 px-2 w-32 text-[12.5px] border border-ink-border rounded focus:outline-none focus:border-brand" /><button onClick={() => onStepClick(step)} disabled={isBusy || !stepPayments[step]} className="h-8 px-3 bg-brand text-white text-[12px] font-medium rounded hover:bg-brand-hover disabled:opacity-50">Add</button></div>)}
                             {!isDone && isBal && (<button onClick={() => onStepClick(step)} disabled={isBusy} className="mt-2 h-8 px-3 bg-brand text-white text-[12px] font-medium rounded hover:bg-brand-hover disabled:opacity-50">Settle Balance ({inr(pendingExcluding(step))})</button>)}
                             {stepError?.step === step && <p className="text-[11.5px] text-red-500 mt-1.5 cp-shake">{stepError.msg}</p>}
