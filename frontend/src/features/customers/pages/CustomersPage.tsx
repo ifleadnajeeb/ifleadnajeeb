@@ -656,6 +656,7 @@ export default function CustomersPage() {
             setChecked((prev) => { const n = new Set(prev); deletedIds.forEach((id) => n.delete(id)); return n; });
             if (selected && deletedIds.includes(selected)) setSelected(null);
             qc.invalidateQueries({ queryKey: ['customers'] });
+            qc.invalidateQueries({ queryKey: ['targets'] });
             setNotice(failed > 0 ? `${deletedIds.length} deleted, ${failed} could not be deleted (no permission or server error).` : `${deletedIds.length} customer${deletedIds.length > 1 ? 's' : ''} deleted.`);
           }}
         />
@@ -1180,6 +1181,7 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
       await customersService.update(customerId, { completedSteps: newSteps } as any);
       qc.invalidateQueries({ queryKey: ['customer', customerId] });
       qc.invalidateQueries({ queryKey: ['customers'] });
+      qc.invalidateQueries({ queryKey: ['targets'] });
       if (successMsg) setToast(successMsg);
       return true;
     } catch (e: any) { setLocalSteps(prev); setToast(e?.response?.data?.message || 'Could not save.'); return false; }
