@@ -204,6 +204,16 @@ export default function UsersPage() {
                               Delete
                             </button>
                           </div>
+                        ) : u.id === user?.id || user?.role === 'ADMIN' ? (
+                          // own account / admin account: name can be changed, but never deleted here
+                          <div className="flex items-center justify-end gap-3">
+                            <button
+                              onClick={() => setEditingUser(u)}
+                              className="text-[12px] text-brand font-medium hover:underline flex items-center gap-1"
+                            >
+                              <Pencil size={12} /> Edit
+                            </button>
+                          </div>
                         ) : null}
                       </CanDo>
                     </td>
@@ -271,6 +281,8 @@ function EditUserModal({
     try {
       await usersService.update(user.id, { name: name.trim() });
       qc.invalidateQueries({ queryKey: ['users'] });
+      // show the new name in the header straight away (own account)
+      qc.setQueryData(['me'], (old: any) => (old && old.id === user.id ? { ...old, name: name.trim() } : old));
       onClose();
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Failed to update name');
