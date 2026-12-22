@@ -15,9 +15,9 @@ import { TargetKpis, PeopleBulletChart, TargetTrendChart, ChartCard, Ring, Count
 
 type Goal = { amount: number; count: number };
 type BusinessRow = { businessType: string; target: Goal; achieved: Goal };
-type PersonRow = { id: string; name: string; role: string; target: Goal; achieved: Goal; byType: Record<string, Goal> };
+type PersonRow = { id: string; name: string; role: string; target: Goal; targetByType?: Record<string, number>; achieved: Goal; byType: Record<string, Goal> };
 type Overview = { month: string; business: BusinessRow[]; people: PersonRow[] };
-type Mine = { month: string; target: Goal | null; achieved: Goal; byType: Record<string, Goal> };
+type Mine = { month: string; target: Goal | null; targetByType?: Record<string, number>; achieved: Goal; byType: Record<string, Goal> };
 
 const TYPE_LABEL: Record<string, string> = {
   BUSINESS_SOLUTION: 'Business Solution',
@@ -29,7 +29,7 @@ const ROLE_LABEL: Record<string, string> = { SALES_HEAD: 'Sales Head', BDE: 'BDE
 export const targetsApi = {
   overview: async (month: string) => (await api.get<{ data: Overview }>('/targets', { params: { month } })).data.data,
   mine: async (month?: string) => (await api.get<{ data: Mine }>('/targets/me', { params: month ? { month } : {} })).data.data,
-  set: async (body: { month: string; scope: 'BUSINESS' | 'USER'; ref: string; amount: number; count: number }) =>
+  set: async (body: { month: string; scope: 'BUSINESS' | 'USER'; ref: string; amount: number; count: number; split?: Record<string, number> }) =>
     (await api.put('/targets', body)).data,
 };
 
@@ -99,6 +99,71 @@ function GoalEditor({ initial, onSave, onCancel }: { initial: Goal; onSave: (g: 
   );
 }
 
+const TYPES = Object.keys(TYPE_LABEL);
+const SHORT: Record<string, string> = { BUSINESS_SOLUTION: 'Business', DIGITAL_SOLUTION: 'Digital', SOFTWARE_SOLUTION: 'Software' };
+
+/** Person target editor: one ₹ target per business, total = sum */
+function SplitEditor({ initial, legacyTotal, onSave, onCancel }: {
+  initial: Record<string, number>; legacyTotal: number; onSave: (split: Record<string, number>) => Promise<void>; onCancel: () => void;
+}) {
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(TYPES.map((t) => [t, initial[t] ? String(initial[t]) : ''])));
+  const [saving, setSaving] = useState(false);
+  const total = TYPES.reduce((a, t) => a + (Number(vals[t]) || 0), 0);
+  const save = async () => {
+    setSaving(true);
+    try { await onSave(Object.fromEntries(TYPES.map((t) => [t, Number(vals[t]) || 0]))); } finally { setSaving(false); }
+  };
+  return (
+    <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="space-y-2.5" onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') onCancel(); }}>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {TYPES.map((t, i) => (
+          <label key={t} className="block">
+            <span className="text-[11.5px] font-medium text-ink-muted">{TYPE_LABEL[t]} ₹</span>
+            <input type="number" min={0} autoFocus={i === 0} value={vals[t]} onChange={(e) => setVals((v) => ({ ...v, [t]: e.target.value }))} placeholder="0" className="mt-0.5 h-9 w-full px-2.5 text-[13px] text-ink border border-ink-border rounded-md focus:outline-none focus:border-brand" />
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <span className="text-[12.5px] text-ink-muted">
+          Total target: <b className="text-ink">{inr(total)}</b>
+          {legacyTotal > 0 && Object.keys(initial).length === 0 && <span className="ml-2 text-[11.5px]">(current {inr(legacyTotal)} is not split yet)</span>}
+        </span>
+        <div className="flex items-center gap-2">
+          <button onClick={onCancel} className="h-8 px-3 border border-ink-border rounded text-[12px] hover:bg-gray-50 flex items-center gap-1"><X className="w-3.5 h-3.5" /> Cancel</button>
+          <button onClick={save} disabled={saving} className="h-8 px-3 bg-brand text-white text-[12px] font-medium rounded hover:bg-brand-hover disabled:opacity-50 flex items-center gap-1"><Check className="w-3.5 h-3.5" /> {saving ? 'Saving…' : 'Save'}</button>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+/** Per-business collected vs target for one person */
+function BusinessSplit({ p }: { p: PersonRow }) {
+  const tbt = p.targetByType || {};
+  const rows = TYPES.filter((t) => (tbt[t] || 0) > 0 || (p.byType[t]?.amount || 0) > 0);
+  if (rows.length === 0) return <span className="text-ink-muted">—</span>;
+  return (
+    <div className="space-y-1.5 min-w-[190px]">
+      {rows.map((t) => {
+        const tg = tbt[t] || 0; const a = p.byType[t]?.amount || 0; const pc = pct(a, tg);
+        return (
+          <div key={t}>
+            <div className="flex items-baseline justify-between gap-2 text-[11.5px]">
+              <span className="text-ink-muted">{SHORT[t]}</span>
+              <span className="text-ink"><b>{inr(a)}</b>{tg > 0 ? <span className="text-ink-muted"> / {inr(tg)}</span> : <span className="text-ink-muted italic"> · no target</span>}</span>
+            </div>
+            {tg > 0 && (
+              <div className="h-1 bg-gray-100 rounded-full overflow-hidden mt-0.5">
+                <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, pc)}%` }} transition={{ duration: 0.7, ease: 'easeOut' }} className={cn('h-full rounded-full', pc >= 100 ? 'bg-green-500' : 'bg-brand')} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────
 //  Accounts → Targets tab (Admin / BDM)
 // ─────────────────────────────────────────────────────────────
@@ -109,9 +174,9 @@ export function TargetsView() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const { data, isLoading, isError } = useQuery({ queryKey: ['targets', month], queryFn: () => targetsApi.overview(month) });
 
-  const save = async (scope: 'BUSINESS' | 'USER', ref: string, label: string, g: Goal) => {
+  const save = async (scope: 'BUSINESS' | 'USER', ref: string, label: string, g: Goal, split?: Record<string, number>) => {
     try {
-      await targetsApi.set({ month, scope, ref, amount: g.amount, count: g.count });
+      await targetsApi.set({ month, scope, ref, amount: g.amount, count: g.count, ...(split ? { split } : {}) });
       await qc.invalidateQueries({ queryKey: ['targets'] });
       setEditing(null);
       setMsg({ ok: true, text: g.amount ? `Sales target saved for ${label}` : `Target cleared for ${label}` });
@@ -197,8 +262,8 @@ export function TargetsView() {
                   <thead className="bg-ink-bg">
                     <tr className="text-left text-[12px] uppercase tracking-wider text-brand font-semibold">
                       <th className="px-4 py-3">Name</th>
-                      <th className="px-4 py-3 w-[40%]">Sales target</th>
-                      <th className="px-4 py-3">By business</th>
+                      <th className="px-4 py-3 w-[34%]">Total sales target</th>
+                      <th className="px-4 py-3">By business (collected / target)</th>
                       <th className="px-4 py-3 w-24"></th>
                     </tr>
                   </thead>
@@ -212,15 +277,11 @@ export function TargetsView() {
                             <div className="text-[11.5px] text-ink-muted">{ROLE_LABEL[p.role] || p.role}</div>
                           </td>
                           {editing === key ? (
-                            <td className="px-4 py-3" colSpan={3}><GoalEditor initial={p.target} onCancel={() => setEditing(null)} onSave={(g) => save('USER', p.id, p.name, g)} /></td>
+                            <td className="px-4 py-3" colSpan={3}><SplitEditor initial={p.targetByType || {}} legacyTotal={p.target.amount} onCancel={() => setEditing(null)} onSave={(split) => save('USER', p.id, p.name, { amount: Object.values(split).reduce((a, n) => a + n, 0), count: 0 }, split)} /></td>
                           ) : (
                             <>
                               <td className="px-4 py-3"><Progress achieved={p.achieved.amount} target={p.target.amount} /></td>
-                              <td className="px-4 py-3 text-[11.5px] text-ink-muted">
-                                {Object.keys(p.byType).length === 0 ? '—' : Object.entries(p.byType).map(([t, g]) => (
-                                  <div key={t}>{(TYPE_LABEL[t] || t).split(' ')[0]}: <b className="text-ink">{inr(g.amount)}</b></div>
-                                ))}
-                              </td>
+                              <td className="px-4 py-3"><BusinessSplit p={p} /></td>
                               <td className="px-4 py-3 text-right"><button onClick={() => setEditing(key)} className="text-[12px] text-brand hover:underline font-medium inline-flex items-center gap-1"><Edit2 className="w-3 h-3" /> {p.target.amount ? 'Edit' : 'Set'}</button></td>
                             </>
                           )}
@@ -316,13 +377,25 @@ export function MyTargetCard() {
           <p className="text-[12px] text-ink-muted mt-1.5 flex items-center gap-1"><TrendingUp className="w-3.5 h-3.5" />{remaining > 0 ? <>{inr(remaining)} more to reach your target</> : <span className="text-green-600 font-medium">Target achieved{data.achieved.amount > t.amount ? ` — ${inr(data.achieved.amount - t.amount)} over target` : ''}. Great work!</span>}</p>
         </div>
       )}
-      {Object.keys(data.byType).length > 0 && (
-        <div className="flex flex-wrap gap-2 mt-3">
-          {Object.entries(data.byType).map(([k, g]) => (
-            <span key={k} className="text-[11.5px] px-2 py-1 rounded-full bg-ink-bg border border-ink-border text-ink-muted">{TYPE_LABEL[k]}: <b className="text-ink">{inr(g.amount)}</b></span>
-          ))}
-        </div>
-      )}
+      {(() => {
+        const tbt = data.targetByType || {};
+        const keys = TYPES.filter((k) => (tbt[k] || 0) > 0 || (data.byType[k]?.amount || 0) > 0);
+        if (keys.length === 0) return null;
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+            {keys.map((k) => {
+              const tg = tbt[k] || 0; const a = data.byType[k]?.amount || 0; const pc = pct(a, tg);
+              return (
+                <div key={k} className="px-3 py-2 rounded-lg bg-ink-bg border border-ink-border">
+                  <div className="text-[11.5px] text-ink-muted">{TYPE_LABEL[k]}</div>
+                  <div className="text-[13px] text-ink"><b>{inr(a)}</b>{tg > 0 && <span className="text-ink-muted"> / {inr(tg)}</span>}{tg > 0 && <span className={cn('ml-1.5 text-[11.5px] font-semibold', pc >= 100 ? 'text-green-600' : 'text-brand')}>{pc}%</span>}</div>
+                  {tg > 0 && <div className="h-1 bg-white rounded-full overflow-hidden mt-1"><div className={cn('h-full rounded-full', pc >= 100 ? 'bg-green-500' : 'bg-brand')} style={{ width: `${Math.min(100, pc)}%` }} /></div>}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
     </div>
   );
 }

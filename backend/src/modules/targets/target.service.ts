@@ -8,6 +8,8 @@ import { ForbiddenError, ValidationError } from '../../shared/errors.js';
  * Stored in ConfigItem (type "sales_target") so no database migration is needed.
  * One row per month + scope + ref:  name = "YYYY-MM|BUSINESS|BUSINESS_SOLUTION|amount|count"
  *                                    name = "YYYY-MM|USER|<userId>|amount|count"
+ *                                    name = "YYYY-MM|USERBIZ|<userId>:<BUSINESS_TYPE>|amount|0"
+ *   A person's target can be split by business (USERBIZ rows); their total is then the sum of the split.
  *
  * Achievement is worked out from the Accounts data:
  *   - amount  = payments received in that month (each "step|amount|YYYY-MM-DD" entry in completedSteps,
@@ -57,13 +59,22 @@ async function loadGoals(orgId: string, month: string) {
   });
   const business: Record<string, Goal> = {};
   const users: Record<string, Goal> = {};
+  const userBiz: Record<string, Record<string, number>> = {};
   for (const r of rows) {
     const [, scope, ref, amount, count] = r.name.split('|');
     const g = { amount: Number(amount) || 0, count: Number(count) || 0 };
     if (scope === 'BUSINESS') business[ref] = g;
     else if (scope === 'USER') users[ref] = g;
+    else if (scope === 'USERBIZ') {
+      const [uid, t] = ref.split(':');
+      if (uid && t) (userBiz[uid] ||= {})[t] = g.amount;
+    }
   }
-  return { business, users };
+  // a business split, when present, decides the person's total
+  for (const [uid, split] of Object.entries(userBiz)) {
+    users[uid] = { amount: Object.values(split).reduce((a, n) => a + n, 0), count: 0 };
+  }
+  return { business, users, userBiz };
 }
 
 async function achievements(orgId: string, month: string, ownerId?: string) {
@@ -130,6 +141,7 @@ export const targetService = {
       people: [...users, ...extra].map((u) => ({
         ...u,
         target: goals.users[u.id] || zero(),
+        targetByType: goals.userBiz[u.id] || {},
         achieved: ach.byUser[u.id] ? { amount: ach.byUser[u.id].amount, count: ach.byUser[u.id].count } : zero(),
         byType: ach.byUser[u.id]?.byType || {},
       })),
@@ -146,13 +158,14 @@ export const targetService = {
     return {
       month,
       target: goals.users[me] || null,
+      targetByType: goals.userBiz[me] || {},
       achieved: a ? { amount: a.amount, count: a.count } : zero(),
       byType: a?.byType || {},
     };
   },
 
   /** Set (or clear, with 0 / 0) one target */
-  async set(req: AuthRequest, body: { month: string; scope: 'BUSINESS' | 'USER'; ref: string; amount?: number; count?: number }) {
+  async set(req: AuthRequest, body: { month: string; scope: 'BUSINESS' | 'USER'; ref: string; amount?: number; count?: number; split?: Record<string, number> }) {
     if (!isManager(req)) throw new ForbiddenError('Only Admin, CEO or BDM can set targets');
     const orgId = req.user!.organizationId;
     const month = assertMonth(body.month);
@@ -162,11 +175,41 @@ export const targetService = {
       const u = await prisma.user.findFirst({ where: { id: body.ref, organizationId: orgId }, select: { id: true } });
       if (!u) throw new ValidationError('User not found');
     }
+    if (body.scope === 'USER' && body.split) {
+      // person target split by business: one USERBIZ row per business, total = sum
+      const split: Record<string, number> = {};
+      for (const t of BUSINESS_TYPES) {
+        const v = Math.max(0, Math.round(Number(body.split[t]) || 0));
+        if (v > 0) split[t] = v;
+      }
+      await prisma.$transaction(async (tx) => {
+        await tx.configItem.deleteMany({
+          where: {
+            organizationId: orgId,
+            type: TYPE,
+            OR: [{ name: { startsWith: `${month}|USER|${body.ref}|` } }, { name: { startsWith: `${month}|USERBIZ|${body.ref}:` } }],
+          },
+        });
+        for (const [t, v] of Object.entries(split)) {
+          await tx.configItem.create({
+            data: { organizationId: orgId, type: TYPE, name: `${month}|USERBIZ|${body.ref}:${t}|${v}|0`, createdById: req.user!.id },
+          });
+        }
+      });
+      const total = Object.values(split).reduce((a, n) => a + n, 0);
+      return { month, scope: body.scope, ref: body.ref, amount: total, count: 0, split };
+    }
     const amount = Math.max(0, Math.round(Number(body.amount) || 0));
     const count = Math.max(0, Math.round(Number(body.count) || 0));
     const prefix = `${month}|${body.scope}|${body.ref}|`;
     await prisma.$transaction(async (tx) => {
-      await tx.configItem.deleteMany({ where: { organizationId: orgId, type: TYPE, name: { startsWith: prefix } } });
+      await tx.configItem.deleteMany({
+        where: {
+          organizationId: orgId,
+          type: TYPE,
+          OR: [{ name: { startsWith: prefix } }, ...(body.scope === 'USER' ? [{ name: { startsWith: `${month}|USERBIZ|${body.ref}:` } }] : [])],
+        },
+      });
       if (amount > 0 || count > 0) {
         await tx.configItem.create({
           data: { organizationId: orgId, type: TYPE, name: `${prefix}${amount}|${count}`, createdById: req.user!.id },

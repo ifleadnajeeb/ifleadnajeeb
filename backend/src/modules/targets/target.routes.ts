@@ -14,6 +14,7 @@ const SetTargetSchema = z.object({
   ref: z.string().min(1),
   amount: z.coerce.number().min(0).max(1_000_000_000).optional(),
   count: z.coerce.number().int().min(0).max(100_000).optional(),
+  split: z.record(z.coerce.number().min(0).max(1_000_000_000)).optional(),
 });
 
 const wrap = (fn: (req: AuthRequest) => Promise<unknown>) => async (req: AuthRequest, res: Response, next: NextFunction) => {
