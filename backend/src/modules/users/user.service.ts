@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import { Prisma, RoleName, UserStatus } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { AuthUser } from '../../middleware/auth.middleware.js';
+import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors.js';
 
 const CAN_CREATE: Record<RoleName, RoleName[]> = {
   ADMIN: ['CEO', 'BDM', 'SALES_HEAD', 'BDE', 'OP_MANAGER', 'WEB_DEVELOPER', 'SOFTWARE_DEVELOPER', 'DIGITAL_MARKETER', 'CONTENT_CREATOR', 'VIDEO_EDITOR', 'GRAPHIC_DESIGNER'],
@@ -204,25 +205,25 @@ export const userService = {
   },
 
   async remove(actor: AuthUser, id: string) {
-    if (id === actor.id) throw new Error('Cannot delete yourself');
+    if (id === actor.id) throw new ForbiddenError('You cannot delete your own account');
 
     const target = await prisma.user.findUnique({
       where: { id },
       include: { role: true },
     });
-    if (!target) throw new Error('User not found');
+    if (!target) throw new NotFoundError('User not found');
     if (target.organizationId !== actor.organizationId) {
-      throw new Error('Cross-organization access denied');
+      throw new ForbiddenError('Cross-organization access denied');
     }
 
     if (target.role.name === 'ADMIN') {
-      throw new Error('Cannot delete an ADMIN');
+      throw new ForbiddenError('An ADMIN user cannot be deleted');
     }
 
     if (actor.role !== 'ADMIN') {
       const allowed = CAN_MANAGE[actor.role as RoleName] ?? [];
       if (!allowed.includes(target.role.name)) {
-        throw new Error(`Cannot manage ${target.role.name}`);
+        throw new ForbiddenError(`You cannot delete a ${target.role.name} user`);
       }
     }
 
@@ -231,6 +232,7 @@ export const userService = {
       data: { managerId: actor.id },
     });
 
+    try {
     await prisma.$transaction([
       prisma.chatMessage.deleteMany({ where: { senderId: id } }),
       prisma.followup.updateMany({ where: { createdById: id }, data: { createdById: actor.id } }),
@@ -242,8 +244,30 @@ export const userService = {
         where: { assignedToId: id },
         data: { assignedToId: null },
       }),
+      // clear every other link to this user so the delete can never be blocked
+      prisma.customer.updateMany({ where: { ownerId: id }, data: { ownerId: null } }),
+      prisma.followup.updateMany({ where: { assignedToId: id }, data: { assignedToId: null } }),
+      prisma.task.updateMany({ where: { assignedToId: id }, data: { assignedToId: null } }),
+      prisma.appointment.updateMany({ where: { assignedToId: id }, data: { assignedToId: null } }),
+      prisma.appointment.updateMany({ where: { requestedById: id }, data: { requestedById: null } }),
+      prisma.appointment.updateMany({ where: { forUserId: id }, data: { forUserId: null } }),
+      prisma.appointment.updateMany({ where: { approverId: id }, data: { approverId: null } }),
+      prisma.dailyReport.updateMany({ where: { employeeId: id }, data: { employeeId: actor.id } }),
+      prisma.auditLog.updateMany({ where: { userId: id }, data: { userId: null } }),
       prisma.user.delete({ where: { id } }),
     ]);
+    } catch (e: any) {
+      // a record somewhere still points at this user: say which one instead of a blank 500
+      if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2003' || e.code === 'P2014')) {
+        const where = String((e.meta as any)?.field_name || (e.meta as any)?.relation_name || 'another record');
+        console.error('[user.remove] blocked by', where, e.message);
+        throw new ConflictError(`${target.name} is still linked to ${where}. Deactivate the user instead, or contact support.`);
+      }
+      throw e;
+    }
+
+    const still = await prisma.user.findUnique({ where: { id }, select: { id: true } });
+    if (still) throw new ConflictError('User could not be deleted. Please try again.');
   },
 
   canCreate(actorRole: string): RoleName[] {

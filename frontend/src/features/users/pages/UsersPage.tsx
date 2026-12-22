@@ -178,9 +178,18 @@ export default function UsersPage() {
                                 ) {
                                   usersService
                                     .remove(u.id)
-                                    .then(() => {
-                                      qc.invalidateQueries({ queryKey: ['users'] });
-                                      alert(u.name + ' has been deleted.');
+                                    .then(async () => {
+                                      // take the row out right away, then reload the list from the server
+                                      qc.setQueriesData({ queryKey: ['users'] }, (old: any) => {
+                                        if (Array.isArray(old)) return old.filter((x: any) => x.id !== u.id);
+                                        if (old && Array.isArray(old.data)) {
+                                          return { ...old, data: old.data.filter((x: any) => x.id !== u.id), ...(typeof old.total === 'number' ? { total: Math.max(0, old.total - 1) } : {}) };
+                                        }
+                                        return old;
+                                      });
+                                      await qc.invalidateQueries({ queryKey: ['users'] });
+                                      qc.invalidateQueries({ queryKey: ['targets'] });
+                                      setTimeout(() => alert(u.name + ' has been deleted.'), 50);
                                     })
                                     .catch((err: any) => {
                                       alert(
