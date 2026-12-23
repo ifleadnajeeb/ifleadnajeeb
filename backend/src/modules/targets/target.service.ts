@@ -17,7 +17,7 @@ import { ForbiddenError, ValidationError } from '../../shared/errors.js';
  *   - count   = new accounts created in that month
  */
 const TYPE = 'sales_target';
-export const BUSINESS_TYPES = ['BUSINESS_SOLUTION', 'DIGITAL_SOLUTION', 'SOFTWARE_SOLUTION'] as const;
+export const BUSINESS_TYPES = ['BUSINESS_SOLUTION', 'DIGITAL_SOLUTION', 'SOFTWARE_SOLUTION', 'FOUNDERSGRAM'] as const;
 export const TARGET_ROLES = ['SALES_HEAD', 'BDE'];
 export const MANAGE_ROLES = ['ADMIN', 'CEO', 'BDM'];
 

@@ -23,6 +23,7 @@ const TYPE_LABEL: Record<string, string> = {
   BUSINESS_SOLUTION: 'Business Solution',
   DIGITAL_SOLUTION: 'Digital Solution',
   SOFTWARE_SOLUTION: 'Software Solution',
+  FOUNDERSGRAM: 'Foundersgram',
 };
 const ROLE_LABEL: Record<string, string> = { SALES_HEAD: 'Sales Head', BDE: 'BDE' };
 
@@ -100,7 +101,7 @@ function GoalEditor({ initial, onSave, onCancel }: { initial: Goal; onSave: (g: 
 }
 
 const TYPES = Object.keys(TYPE_LABEL);
-const SHORT: Record<string, string> = { BUSINESS_SOLUTION: 'Business', DIGITAL_SOLUTION: 'Digital', SOFTWARE_SOLUTION: 'Software' };
+const SHORT: Record<string, string> = { BUSINESS_SOLUTION: 'Business', DIGITAL_SOLUTION: 'Digital', SOFTWARE_SOLUTION: 'Software', FOUNDERSGRAM: 'Foundersgram' };
 
 /** Person target editor: one ₹ target per business, total = sum */
 function SplitEditor({ initial, legacyTotal, onSave, onCancel }: {
@@ -115,7 +116,7 @@ function SplitEditor({ initial, legacyTotal, onSave, onCancel }: {
   };
   return (
     <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="space-y-2.5" onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') onCancel(); }}>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
         {TYPES.map((t, i) => (
           <label key={t} className="block">
             <span className="text-[11.5px] font-medium text-ink-muted">{TYPE_LABEL[t]} ₹</span>
@@ -213,7 +214,7 @@ export function TargetsView() {
 
           <section>
             <h3 className="text-[15px] font-semibold text-ink mb-3 flex items-center gap-2"><Briefcase className="w-4 h-4 text-brand" /> Business targets</h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
               {data.business.map((b, bi) => {
                 const key = `BUSINESS:${b.businessType}`;
                 return (
@@ -382,7 +383,7 @@ export function MyTargetCard() {
         const keys = TYPES.filter((k) => (tbt[k] || 0) > 0 || (data.byType[k]?.amount || 0) > 0);
         if (keys.length === 0) return null;
         return (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mt-3">
             {keys.map((k) => {
               const tg = tbt[k] || 0; const a = data.byType[k]?.amount || 0; const pc = pct(a, tg);
               return (

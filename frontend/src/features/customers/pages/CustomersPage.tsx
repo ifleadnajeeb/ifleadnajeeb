@@ -22,6 +22,7 @@ const WORKFLOWS = {
   BUSINESS_SOLUTION: ['Advanced Payment', 'Details Collecting', 'Drafting', 'Balance Payment', 'Work Complete'],
   DIGITAL_SOLUTION: ['Advance Payment', 'Service Selection', 'Work In Progress', 'Balance Payment', 'Work Complete'],
   SOFTWARE_SOLUTION: ['Advance Payment', 'Work Start', 'After Work', 'Balance Payment', 'Project Delivered'],
+  FOUNDERSGRAM: ['Advance Payment', 'Work Start', 'Work In Progress', 'Balance Payment', 'Work Complete'],
 };
 type BusinessType = keyof typeof WORKFLOWS;
 const BUSINESS_TYPES = Object.keys(WORKFLOWS) as BusinessType[];
@@ -39,6 +40,7 @@ const SERVICE_CATALOG: Record<string, ServiceItem[]> = {
     { name: 'Package Licence' },
     { name: 'Company Registration', options: ['Private Limited', 'LLP', 'Partnership', 'OPC'] },
     { name: 'FSSAI', options: ['Central', 'State', 'Basic'] },
+    { name: 'Business Consulting' },
   ],
   DIGITAL_SOLUTION: [
     { name: 'Web Development' },
@@ -48,6 +50,7 @@ const SERVICE_CATALOG: Record<string, ServiceItem[]> = {
     { name: 'Marketing' },
   ],
   SOFTWARE_SOLUTION: [{ name: 'ERP' }, { name: 'CRM' }, { name: 'Custom Software' }],
+  FOUNDERSGRAM: [{ name: 'Podcast' }],
 };
 const svcKey = (name: string, option?: string) => (option ? `${name} - ${option}` : name);
 const parseServices = (v?: string | null) => (v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -60,11 +63,13 @@ const TYPE_LABEL: Record<string, string> = {
   BUSINESS_SOLUTION: 'Business Solution',
   DIGITAL_SOLUTION: 'Digital Solution',
   SOFTWARE_SOLUTION: 'Software Solution',
+  FOUNDERSGRAM: 'Foundersgram',
 };
 const TYPE_BADGE: Record<string, string> = {
   BUSINESS_SOLUTION: 'bg-blue-50 text-blue-700 border-blue-100',
   DIGITAL_SOLUTION: 'bg-purple-50 text-purple-700 border-purple-100',
   SOFTWARE_SOLUTION: 'bg-amber-50 text-amber-700 border-amber-100',
+  FOUNDERSGRAM: 'bg-emerald-50 text-emerald-700 border-emerald-100',
 };
 
 const ANIM_CSS = `
@@ -774,7 +779,7 @@ function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: 
         <div className="px-5 py-4 space-y-4">
           <div>
             <label className="block text-[13px] text-ink-muted mb-1.5">Business *</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {BUSINESS_TYPES.map((t) => (
                 <button key={t} type="button" onClick={() => setBusinessType(t)} className={cn('px-2 py-2 rounded-md border text-[12.5px] font-medium transition-all', businessType === t ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50')}>
                   {TYPE_LABEL[t]}
@@ -974,7 +979,7 @@ function AdminReports({ onOpenCustomer, onManageTargets, expensesOnly }: { onOpe
 
       <div>
         <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2"><PieChart className="w-5 h-5 text-brand" /> Business Type Breakdown <span className="text-[12px] font-medium text-ink-muted">— {periodName}</span></h3>
-        <div className={cn("grid gap-4", visibleTypes.length === 3 ? "grid-cols-1 lg:grid-cols-3" : "grid-cols-1")}>
+        <div className={cn("grid gap-4", visibleTypes.length > 1 ? "grid-cols-1 md:grid-cols-2 xl:grid-cols-4" : "grid-cols-1")}>
           {visibleTypes.map((type, i) => {
             const s = periodByType[type]; const all = stats.byType[type]; const pct = all.value > 0 ? (all.paid / all.value) * 100 : 0; const exp = s.expenses; const profit = s.paid - exp;
             return (

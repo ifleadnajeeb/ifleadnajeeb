@@ -19,6 +19,13 @@ export const WORKFLOWS = {
     "After Work",
     "Balance Payment",
     "Project Delivered"
+  ],
+  FOUNDERSGRAM: [
+    "Advance Payment",
+    "Work Start",
+    "Work In Progress",
+    "Balance Payment",
+    "Work Complete"
   ]
 };
 
