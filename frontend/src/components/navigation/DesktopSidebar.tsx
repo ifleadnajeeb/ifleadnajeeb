@@ -86,7 +86,7 @@ export function DesktopSidebar() {
               return allowed.includes(item.label);
             }
             if (user?.role === 'OP_MANAGER') {
-              const allowed = ['Dashboard', 'Tasks', 'Customers', 'Reports', 'Daily Reports', 'Team Performance', 'Calendar', 'Appointments'];
+              const allowed = ['Dashboard', 'Tasks', 'Customers', 'Reports', 'Daily Reports', 'Team Performance', 'Calendar', 'Appointments', 'Attendance'];
               return allowed.includes(item.label);
             }
             return true;

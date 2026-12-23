@@ -439,12 +439,18 @@ export default function CustomersPage() {
   const [confirmDel, setConfirmDel] = useState<{ ids: string[]; names: string[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const REPORT_ROLES = ['ADMIN', 'BDM'];
+  const REPORT_ROLES = ['ADMIN', 'BDM', 'OP_MANAGER'];
+  const MANAGE_ROLES = ['ADMIN', 'BDM']; // delete accounts + set targets
   const auth: any = useAuth();
   const authUser: any = auth?.user ?? auth;
   const role = String(typeof authUser?.role === 'string' ? authUser.role : authUser?.role?.name ?? '').toUpperCase();
   const canSeeReports = REPORT_ROLES.includes(role);
-  const canDelete = canSeeReports;
+  const canManage = MANAGE_ROLES.includes(role);
+  const canDelete = canManage;
+
+  useEffect(() => {
+    if (!canManage && viewMode === 'TARGETS') setViewMode('ADMIN_REPORTS');
+  }, [canManage, viewMode]);
 
   useEffect(() => {
     if (!canSeeReports) { setViewMode('LIST'); setFilterType('ALL'); }
@@ -492,9 +498,9 @@ export default function CustomersPage() {
               <button onClick={() => setViewMode('ADMIN_REPORTS')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'ADMIN_REPORTS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
                 <BarChart2 className="w-4 h-4" /> Reports
               </button>
-              <button onClick={() => setViewMode('TARGETS')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'TARGETS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
+              {canManage && <button onClick={() => setViewMode('TARGETS')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'TARGETS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
                 <TargetIcon className="w-4 h-4" /> Targets
-              </button>
+              </button>}
             </div>
           )}
 
@@ -642,7 +648,7 @@ export default function CustomersPage() {
           </div>
         </div>
       ) : (
-        viewMode === 'TARGETS' ? <TargetsView key="targets" /> : <AdminReports key="reports" onOpenCustomer={setSelected} onManageTargets={() => setViewMode('TARGETS')} />
+        viewMode === 'TARGETS' ? <TargetsView key="targets" /> : <AdminReports key="reports" onOpenCustomer={setSelected} onManageTargets={canManage ? () => setViewMode('TARGETS') : undefined} />
       )}
 
       {createOpen && <CreateCustomerModal onClose={() => setCreateOpen(false)} onSuccess={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }} />}

@@ -29,6 +29,8 @@ type Goal = { amount: number; count: number };
 const zero = (): Goal => ({ amount: 0, count: 0 });
 
 export const isManager = (req: AuthRequest) => MANAGE_ROLES.includes(String(req.user?.role || '').toUpperCase());
+/** may see the targets overview (Accounts → Reports) but not change it */
+const canViewAll = (req: AuthRequest) => isManager(req) || String(req.user?.role || '').toUpperCase() === 'OP_MANAGER';
 
 export function assertMonth(m: unknown): string {
   const s = String(m || '');
@@ -125,7 +127,7 @@ async function targetUsers(orgId: string, onlyId?: string) {
 export const targetService = {
   /** Full monthly overview (managers) */
   async overview(req: AuthRequest, monthIn: unknown) {
-    if (!isManager(req)) throw new ForbiddenError('Only Admin, CEO or BDM can view all targets');
+    if (!canViewAll(req)) throw new ForbiddenError('Only Admin, CEO, BDM or Op Manager can view all targets');
     const month = monthIn ? assertMonth(monthIn) : currentMonth();
     const orgId = req.user!.organizationId;
     const [goals, ach, users] = await Promise.all([loadGoals(orgId, month), achievements(orgId, month), targetUsers(orgId)]);
