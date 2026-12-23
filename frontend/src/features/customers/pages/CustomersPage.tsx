@@ -496,7 +496,7 @@ export default function CustomersPage() {
                 <LayoutList className="w-4 h-4" /> List
               </button>
               <button onClick={() => setViewMode('ADMIN_REPORTS')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'ADMIN_REPORTS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
-                <BarChart2 className="w-4 h-4" /> Reports
+                {canManage ? <><BarChart2 className="w-4 h-4" /> Reports</> : <><Receipt className="w-4 h-4" /> Expenses</>}
               </button>
               {canManage && <button onClick={() => setViewMode('TARGETS')} className={cn('relative z-10 w-28 justify-center px-3 py-1.5 rounded-md text-[13px] font-medium flex items-center gap-2 transition-colors', viewMode === 'TARGETS' ? 'text-brand' : 'text-ink-muted hover:text-ink')}>
                 <TargetIcon className="w-4 h-4" /> Targets
@@ -648,7 +648,7 @@ export default function CustomersPage() {
           </div>
         </div>
       ) : (
-        viewMode === 'TARGETS' ? <TargetsView key="targets" /> : <AdminReports key="reports" onOpenCustomer={setSelected} onManageTargets={canManage ? () => setViewMode('TARGETS') : undefined} />
+        viewMode === 'TARGETS' ? <TargetsView key="targets" /> : <AdminReports key="reports" onOpenCustomer={setSelected} onManageTargets={canManage ? () => setViewMode('TARGETS') : undefined} expensesOnly={!canManage} />
       )}
 
       {createOpen && <CreateCustomerModal onClose={() => setCreateOpen(false)} onSuccess={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }} />}
@@ -807,7 +807,7 @@ function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: 
   );
 }
 
-function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id: string) => void; onManageTargets?: () => void }) {
+function AdminReports({ onOpenCustomer, onManageTargets, expensesOnly }: { onOpenCustomer: (id: string) => void; onManageTargets?: () => void; expensesOnly?: boolean }) {
   const [reportType, setReportType] = useState<'ALL' | BusinessType>('ALL');
   const [reportSearch, setReportSearch] = useState('');
   const [month, setMonth] = useState<string>('ALL');
@@ -946,8 +946,8 @@ function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-        {kpis.map((k, i) => (
+      <div className={cn('grid gap-4', expensesOnly ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6')}>
+        {kpis.filter((k) => !expensesOnly || /expense/i.test(k.label)).map((k, i) => (
           <div key={`${k.label}-${month}`} className="group bg-white border border-ink-border rounded-xl p-5 shadow-sm relative overflow-hidden hover:shadow-md hover:-translate-y-0.5 transition-all cp-fade-up" style={{ animationDelay: `${i * 80}ms` }}>
             <div className={cn('absolute -top-6 -right-6 w-28 h-28 rounded-full transition-transform duration-500 group-hover:scale-125', k.bg)} />
             <div className="relative"><div className={cn('flex items-center gap-2.5 mb-2', k.iconTone)}><k.icon className="w-5 h-5" /><h3 className={cn('font-semibold text-[14px]', k.label === 'Total Gross Value' || k.label === 'New Contracts Value' ? 'text-ink-muted' : '')}>{k.label}</h3></div><p className={cn('text-2xl font-bold', k.tone)}>{k.value < 0 && '−'}<Money value={Math.abs(k.value)} /></p><p className="text-[12px] text-ink-muted mt-1">{k.sub}</p></div>
@@ -955,6 +955,7 @@ function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id
         ))}
       </div>
 
+      {!expensesOnly && (<>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <ChartCard title={<>Target vs collected <span className="text-[12px] font-normal text-ink-muted">· {reportType === 'ALL' ? 'all businesses' : TYPE_LABEL[reportType]}, last 6 months</span></>} delay={0.1}
           right={onManageTargets && <button onClick={onManageTargets} className="text-[12.5px] text-brand hover:underline font-medium">Set / edit targets</button>}>
@@ -1092,6 +1093,7 @@ function AdminReports({ onOpenCustomer, onManageTargets }: { onOpenCustomer: (id
           </div>
         </div>
       </div>
+      </>)}
 
       <div>
         <h3 className="text-[16px] font-semibold text-ink mb-3 flex items-center gap-2"><Receipt className="w-5 h-5 text-brand" /> Expenses — {periodName} {reportType !== 'ALL' && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand">{TYPE_LABEL[reportType]}</span>}<span className="ml-auto text-[13px] font-semibold text-orange-600">{inr(periodExpenseListFiltered.reduce((a, e) => a + e.amount, 0))}</span></h3>
