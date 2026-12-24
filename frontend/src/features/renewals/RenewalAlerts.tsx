@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, Globe, Phone, ChevronRight, RefreshCw, BellRing } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
+import { WhatsAppButton } from './WhatsAppButton';
 import { renewalsService, RENEWAL_ROLES, ALERT_DAYS, daysLeft, dueLabel, fmtDate, fmtDay, whenText } from './renewals';
 
 /** Banner listing renewals that expire within 30 days (or already expired). Shows nothing when none are due. */
@@ -33,6 +34,7 @@ export function RenewalAlerts() {
               r.left < 0 ? 'bg-red-100 text-red-700 border-red-200' : r.left <= 7 ? 'bg-orange-100 text-orange-700 border-orange-200' : 'bg-amber-50 text-amber-700 border-amber-200')}>
               {dueLabel(r.left)}
             </span>
+            {r.phone && <WhatsAppButton r={r} />}
           </div>
         ))}
       </div>
@@ -94,6 +96,7 @@ export function RenewalsCard() {
                 <div className={cn('text-[13px] font-semibold', r.left < 0 ? 'text-red-600' : 'text-ink')}>{dueLabel(r.left)}</div>
                 <div className="text-[11.5px] text-ink-muted">{fmtDate(r.renewalDate)}</div>
               </div>
+              {r.phone && <WhatsAppButton r={r} label="Send" />}
             </li>
           ))}
         </ul>

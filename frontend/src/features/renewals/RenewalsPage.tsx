@@ -5,6 +5,7 @@ import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
 import { renewalsService, Renewal, RenewalInput, RENEWAL_ROLES, ALERT_DAYS, daysLeft, dueLabel, fmtDate, addYears, addDays, todayIST } from './renewals';
 import { BellRing, CalendarCheck } from 'lucide-react';
+import { WhatsAppButton } from './WhatsAppButton';
 
 type Filter = 'ALL' | 'DUE' | 'EXPIRED';
 
@@ -121,6 +122,7 @@ export default function RenewalsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
+                      {r.phone && <WhatsAppButton r={r} />}
                       <button disabled={busy === r.id} onClick={() => markRenewed(r)} title="Mark as renewed (moves the date forward)" className="h-8 px-2.5 rounded-md border border-green-200 text-green-700 text-[12.5px] font-medium hover:bg-green-50 flex items-center gap-1 disabled:opacity-50"><CheckCircle2 className="w-3.5 h-3.5" /> Renewed</button>
                       <button disabled={busy === r.id} onClick={() => setEditing(r)} title="Edit" className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light hover:text-brand"><Edit2 className="w-4 h-4 mx-auto" /></button>
                       <button disabled={busy === r.id} onClick={() => remove(r)} title="Delete" className="w-8 h-8 rounded-md text-ink-muted hover:bg-red-50 hover:text-red-600"><Trash2 className="w-4 h-4 mx-auto" /></button>
