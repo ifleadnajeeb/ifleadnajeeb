@@ -1,0 +1,59 @@
+# Daily backup of the production Postgres database.
+#
+# Needs two repository secrets (GitHub → Settings → Secrets and variables → Actions):
+#   BACKUP_DATABASE_URL  Render → your database → Connections → "External Database URL"
+#   BACKUP_PASSPHRASE    any long password you choose; it encrypts every backup file
+#
+# Each run stores an encrypted file (ifleads-db-YYYY-MM-DD_HHMM.sql.gz.gpg) as a
+# workflow artifact for 90 days. Download from Actions → "Database backup" → a run.
+# Restore steps: see BACKUP.md.
+name: Database backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *'   # every day 02:00 India time (20:30 UTC)
+  workflow_dispatch: {}      # "Run workflow" button for a backup right now
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check secrets are set
+        env:
+          DB_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          [ -n "$DB_URL" ] || { echo "::error::Secret BACKUP_DATABASE_URL is missing"; exit 1; }
+          [ -n "$PASS" ] || { echo "::error::Secret BACKUP_PASSPHRASE is missing"; exit 1; }
+
+      - name: Dump, compress and encrypt
+        env:
+          DB_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          case "$DB_URL" in *sslmode=*) URL="$DB_URL" ;; *\?*) URL="$DB_URL&sslmode=require" ;; *) URL="$DB_URL?sslmode=require" ;; esac
+          NAME="ifleads-db-$(TZ=Asia/Kolkata date +%Y-%m-%d_%H%M).sql.gz.gpg"
+          mkdir -p out
+          # pg_dump 18 can read any older Postgres server version
+          docker run --rm -e URL="$URL" postgres:18 \
+            pg_dump --dbname="$URL" --no-owner --no-privileges --clean --if-exists \
+            | gzip -9 \
+            | gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" --symmetric --cipher-algo AES256 -o "out/$NAME"
+          # sanity check: decrypts and contains real tables
+          gpg --batch --pinentry-mode loopback --passphrase "$PASS" -d "out/$NAME" 2>/dev/null | gunzip | grep -q 'CREATE TABLE' \
+            || { echo "::error::Backup looks empty or broken"; exit 1; }
+          ls -lh out
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Save backup file
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: out/${{ env.NAME }}
+          retention-days: 90
+          compression-level: 0
