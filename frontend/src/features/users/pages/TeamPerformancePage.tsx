@@ -111,7 +111,6 @@ export default function TeamPerformancePage() {
                 <tr className="text-left text-[11.5px] uppercase tracking-wider text-ink-muted font-semibold">
                   <th className="px-5 py-3">Name</th>
                   <th className="px-5 py-3">Email</th>
-                  <th className="px-5 py-3">Phone</th>
                   <th className="px-5 py-3">Role</th>
                   <th className="px-5 py-3 text-right">Action</th>
                 </tr>
@@ -123,7 +122,6 @@ export default function TeamPerformancePage() {
                     <tr key={u.id} className="border-t border-ink-border hover:bg-ink-bg/40">
                       <td className="px-5 py-3 font-medium text-ink">{u.name}</td>
                       <td className="px-5 py-3 text-ink-muted">{u.email}</td>
-                      <td className="px-5 py-3 text-ink-muted">{u.phone ?? '—'}</td>
                       <td className="px-5 py-3">
                         <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${ROLE_COLOR[roleName] ?? 'bg-gray-100 text-gray-700'}`}>
                           {ROLE_LABEL[roleName] ?? roleName}
