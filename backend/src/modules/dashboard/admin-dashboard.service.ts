@@ -55,6 +55,27 @@ type Emp = {
 };
 
 export const adminDashboardService = {
+  /** Every open task (To do / In progress) with who it belongs to, for the "Pending tasks" list */
+  async pendingTasks(req: AuthRequest) {
+    const actor = req.user!;
+    const org: any = actor.role === 'ADMIN' ? {} : { organizationId: actor.organizationId };
+    const tasks = await prisma.task.findMany({
+      where: { ...org, status: { in: ['TODO', 'IN_PROGRESS'] as any } },
+      orderBy: [{ dueAt: 'asc' }, { createdAt: 'asc' }],
+      select: {
+        id: true, title: true, status: true, priority: true, dueAt: true, createdAt: true, acceptance: true, reviewStatus: true,
+        assignedTo: { select: { id: true, name: true, role: { select: { name: true } } } },
+        createdBy: { select: { name: true } },
+      },
+    });
+    return tasks.map((t: any) => ({
+      id: t.id, title: t.title, status: t.status, priority: t.priority, dueAt: t.dueAt, createdAt: t.createdAt,
+      acceptance: t.acceptance, reviewStatus: t.reviewStatus,
+      userId: t.assignedTo?.id ?? null, userName: t.assignedTo?.name ?? null, userRole: t.assignedTo?.role?.name ?? null,
+      createdBy: t.createdBy?.name ?? null,
+    }));
+  },
+
   async overview(req: AuthRequest) {
     const actor = req.user!;
     const org: any = actor.role === 'ADMIN' ? {} : { organizationId: actor.organizationId };
@@ -198,7 +219,7 @@ export const adminDashboardService = {
       { key: 'tasksOverdue', label: 'Overdue tasks', count: kpis.tasksOverdue, href: '/tasks', tone: 'warning' },
       { key: 'review', label: 'Tasks waiting for review', count: tasksReview, href: '/tasks', tone: 'info' },
       { key: 'appts', label: 'Appointments to approve', count: apptsPending, href: '/appointments', tone: 'info' },
-      { key: 'unassigned', label: 'Unassigned open leads', count: unassigned, href: '/leads', tone: 'warning' },
+      { key: 'pendingTasks', label: 'Pending tasks', count: tasksOpenRaw.length, href: '/tasks', tone: 'warning' },
       { key: 'reports', label: "Today's daily reports missing", count: missingReports, href: '/daily-reports', tone: 'warning' },
     ].filter((a) => a.count > 0);
 

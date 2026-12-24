@@ -13,6 +13,7 @@ import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
 import { CelebrationsCard } from '@/features/people/ImportantDates';
 import { RenewalsCard } from '@/features/renewals/RenewalAlerts';
+import { PendingTasksModal } from '../components/PendingTasksModal';
 
 type Range = 'today' | '7d' | '30d' | 'month' | 'lastMonth';
 interface Employee {
@@ -224,6 +225,7 @@ function RangeTabs({ value, onChange }: { value: Range; onChange: (r: Range) => 
 }
 
 function Alerts({ alerts = [] }: { alerts?: Overview['alerts'] }) {
+  const [showPending, setShowPending] = useState(false);
   if (!alerts.length) return <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-2.5 text-[13px] font-medium"><PartyPopper className="w-4 h-4" /> All clear: nothing needs your attention right now.</div>;
   return (
     <div className="flex flex-wrap gap-2">
@@ -233,15 +235,24 @@ function Alerts({ alerts = [] }: { alerts?: Overview['alerts'] }) {
           const t = TONES[a.tone];
           return (
             <motion.div key={a.key} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1, transition: { delay: 0.05 * i } }} exit={{ opacity: 0, scale: 0.9 }}>
-              <Link to={a.href} className={cn('group inline-flex items-center gap-2 border rounded-full pl-2.5 pr-3 py-1 text-[12.5px] transition-shadow hover:shadow-md', t.bg, t.border, t.text)}>
-                <t.icon className="w-3.5 h-3.5" />
-                <b className="tabular-nums">{a.count}</b> {a.label}
-                <ArrowUpRight className="w-3 h-3 opacity-0 -ml-1 group-hover:opacity-100 group-hover:ml-0 transition-all" />
-              </Link>
+              {a.key === 'pendingTasks' ? (
+                <button type="button" onClick={() => setShowPending(true)} className={cn('group inline-flex items-center gap-2 border rounded-full pl-2.5 pr-3 py-1 text-[12.5px] transition-shadow hover:shadow-md', t.bg, t.border, t.text)}>
+                  <t.icon className="w-3.5 h-3.5" />
+                  <b className="tabular-nums">{a.count}</b> {a.label}
+                  <ArrowUpRight className="w-3 h-3 opacity-0 -ml-1 group-hover:opacity-100 group-hover:ml-0 transition-all" />
+                </button>
+              ) : (
+                <Link to={a.href} className={cn('group inline-flex items-center gap-2 border rounded-full pl-2.5 pr-3 py-1 text-[12.5px] transition-shadow hover:shadow-md', t.bg, t.border, t.text)}>
+                  <t.icon className="w-3.5 h-3.5" />
+                  <b className="tabular-nums">{a.count}</b> {a.label}
+                  <ArrowUpRight className="w-3 h-3 opacity-0 -ml-1 group-hover:opacity-100 group-hover:ml-0 transition-all" />
+                </Link>
+              )}
             </motion.div>
           );
         })}
       </AnimatePresence>
+      {showPending && <PendingTasksModal onClose={() => setShowPending(false)} />}
     </div>
   );
 }
