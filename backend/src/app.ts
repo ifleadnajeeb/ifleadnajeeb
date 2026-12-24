@@ -32,6 +32,7 @@ import importantDatesRoutes from './modules/people/important-dates.routes.js';
 import chatRoutes from './modules/chat/chat.routes.js';
 import configRoutes from './modules/config/config.routes.js';
 import targetRoutes from './modules/targets/target.routes.js';
+import renewalRoutes from './modules/renewals/renewal.routes.js';
 
 export const app = express();
 
@@ -76,6 +77,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/config', configRoutes);
 app.use('/api/targets', targetRoutes);
+app.use('/api/renewals', renewalRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'NOT_FOUND', message: 'Route not found' });

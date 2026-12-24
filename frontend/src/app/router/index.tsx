@@ -24,6 +24,7 @@ const VoicePage = lazy(() => import('@/features/ai/voice/VoicePage'));
 const CustomersPage = lazy(() => import('@/features/customers/pages/CustomersPage'));
 const AppointmentsPage = lazy(() => import('@/features/appointments/pages/AppointmentsPage'));
 const CalendarPage = lazy(() => import('@/features/calendar/pages/CalendarPage'));
+const RenewalsPage = lazy(() => import('@/features/renewals/RenewalsPage'));
 
 function LoadingScreen() {
   return (
@@ -88,6 +89,7 @@ export const router = createBrowserRouter([
           { path: '/customers', element: <SuspenseWrap><CustomersPage /></SuspenseWrap> },
           { path: '/appointments', element: <SuspenseWrap><AppointmentsPage /></SuspenseWrap> },
           { path: '/calendar', element: <SuspenseWrap><CalendarPage /></SuspenseWrap> },
+          { path: '/renewals', element: <SuspenseWrap><RenewalsPage /></SuspenseWrap> },
           { path: '/roles', element: <Placeholder title="Roles" /> },
           { path: '/whatsapp', element: <Placeholder title="WhatsApp" /> },
         ],

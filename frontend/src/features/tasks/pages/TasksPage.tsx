@@ -14,6 +14,7 @@ import {
 import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
+import { RenewalAlerts } from '@/features/renewals/RenewalAlerts';
 
 const COLUMNS: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'DONE', 'CANCELLED'];
 const PRIORITIES: TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
@@ -152,6 +153,7 @@ export default function TasksPage() {
 
   return (
     <div className="space-y-4">
+      {['WEB_DEVELOPER', 'SOFTWARE_DEVELOPER'].includes(user?.role || '') && <RenewalAlerts />}
       {filterUserId && (
         <div className="bg-brand-light p-3 rounded-lg flex justify-between items-center text-ink border border-brand/20 mb-2">
           <span className="text-[14px]">Viewing <strong>{pageTitle.toLowerCase()}</strong> assigned to <strong>{filterUserName || 'this user'}</strong></span>

@@ -20,6 +20,7 @@ import {
   MessageCircle,
   Briefcase,
   Settings,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
@@ -42,6 +43,7 @@ const NAV: NavItem[] = [
   { label: 'Appointments',  href: '/appointments', icon: CalendarCheck,   permission: 'appointments:read' },
   { label: 'Calendar',      href: '/calendar',     icon: Calendar,        permission: 'calendar:read' },
   { label: 'Tasks',         href: '/tasks',        icon: CheckSquare,     permission: 'tasks:read' },
+  { label: 'Renewal Check', href: '/renewals',     icon: RefreshCw,       permission: 'tasks:read' },
   { label: 'Reports',       href: '/reports',      icon: BarChart3,       permission: 'reports:read' },
   { label: 'Daily Reports', href: '/daily-reports',icon: FileText,        permission: 'reports:read' },
   { label: 'Configuration', href: '/config',       icon: Settings,        permission: 'settings:read' },
@@ -80,7 +82,10 @@ export function DesktopSidebar() {
           const isOpsRole = ['OP_MANAGER', 'WEB_DEVELOPER', 'SOFTWARE_DEVELOPER', 'DIGITAL_MARKETER', 'CONTENT_CREATOR', 'VIDEO_EDITOR', 'GRAPHIC_DESIGNER'].includes(user?.role || '');
           const isDevRole = ['WEB_DEVELOPER', 'SOFTWARE_DEVELOPER', 'DIGITAL_MARKETER', 'CONTENT_CREATOR', 'VIDEO_EDITOR', 'GRAPHIC_DESIGNER'].includes(user?.role || '');
 
+          const role = String(user?.role || '').toUpperCase();
+          const canRenewals = ['ADMIN', 'CEO', 'BDM', 'GM', 'WEB_DEVELOPER', 'SOFTWARE_DEVELOPER'].includes(role);
           return NAV.filter((item) => {
+            if (item.label === 'Renewal Check') return canRenewals;
             if (isDevRole) {
               const allowed = ['Dashboard', 'Tasks', 'Calendar'];
               return allowed.includes(item.label);
