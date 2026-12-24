@@ -229,21 +229,31 @@ async function fetchExpenses(): Promise<Expense[]> {
   return ledgers.flatMap(parseExpenses).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 }
 
-async function addExpense(e: { businessType: BusinessType; amount: number; date: string; reason: string; by: string }) {
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const entry = ['EXP', id, e.businessType, String(e.amount), e.date, encodeURIComponent(e.by), encodeURIComponent(e.reason)].join('|');
+/** Split a whole-rupee amount equally; the last share takes the remainder so the total stays exact. */
+function splitAmount(total: number, parts: number): number[] {
+  if (parts <= 1) return [total];
+  const each = Math.floor(total / parts);
+  return Array.from({ length: parts }, (_, i) => (i === parts - 1 ? total - each * (parts - 1) : each));
+}
+
+/** Add one or more expense entries in a single save (one entry per business). */
+async function addExpenses(list: { businessType: BusinessType; amount: number; date: string; reason: string; by: string }[]) {
+  const entries = list.map((e) => {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    return ['EXP', id, e.businessType, String(e.amount), e.date, encodeURIComponent(e.by), encodeURIComponent(e.reason)].join('|');
+  });
   const ledgers = await fetchLedgers();
   if (ledgers.length === 0) {
     await customersService.create({
       name: LEDGER_NAME,
       businessType: 'BUSINESS_SOLUTION',
       notes: 'System record that stores company expenses. Do not edit or delete.',
-      completedSteps: [entry],
+      completedSteps: entries,
     } as any);
     return;
   }
   const fresh: any = await customersService.get(ledgers[0].id);
-  await customersService.update(ledgers[0].id, { completedSteps: [...(fresh?.completedSteps || []), entry] } as any);
+  await customersService.update(ledgers[0].id, { completedSteps: [...(fresh?.completedSteps || []), ...entries] } as any);
 }
 
 async function updateExpense(exp: Expense, e: { businessType: BusinessType; amount: number; date: string; reason: string }) {
@@ -745,6 +755,10 @@ function ConfirmDeleteModal({ ids, names, onClose, onDone }: { ids: string[]; na
 function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: string; expense?: Expense; onClose: () => void; onSuccess: () => void }) {
   const editing = !!expense;
   const [businessType, setBusinessType] = useState<BusinessType>(expense?.businessType ?? 'BUSINESS_SOLUTION');
+  // new expense: one or more businesses share it equally
+  const [picked, setPicked] = useState<BusinessType[]>([expense?.businessType ?? 'BUSINESS_SOLUTION']);
+  const togglePick = (t: BusinessType) => setPicked((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : BUSINESS_TYPES.filter((x) => x === t || prev.includes(x))));
+  const allPicked = picked.length === BUSINESS_TYPES.length;
   const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
   const [date, setDate] = useState(expense?.date || todayISO());
   const [reason, setReason] = useState(expense?.reason ?? '');
@@ -755,12 +769,19 @@ function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: 
     setError('');
     const value = Number(amount);
     if (!value || value <= 0) { setError('Enter a valid amount.'); return; }
+    if (!editing && picked.length === 0) { setError('Select at least one business.'); return; }
+    if (!editing && picked.length > 1 && !Number.isInteger(value)) { setError('Use a whole rupee amount when sharing between businesses.'); return; }
     if (!date) { setError('Select the date.'); return; }
     if (reason.trim().length < 2) { setError('Enter what the expense was for.'); return; }
     setSubmitting(true);
     try {
       if (expense) await updateExpense(expense, { businessType, amount: value, date, reason: reason.trim().slice(0, 300) });
-      else await addExpense({ businessType, amount: value, date, reason: reason.trim().slice(0, 300), by: userName });
+      else {
+        const shares = splitAmount(value, picked.length);
+        const why = reason.trim().slice(0, 240);
+        const note = picked.length > 1 ? ` (shared: ${value.toLocaleString('en-IN')} ÷ ${picked.length} businesses)` : '';
+        await addExpenses(picked.map((t, i) => ({ businessType: t, amount: shares[i], date, reason: (why + note).slice(0, 300), by: userName })));
+      }
       onSuccess();
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Failed to save expense');
@@ -778,14 +799,36 @@ function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: 
         </div>
         <div className="px-5 py-4 space-y-4">
           <div>
-            <label className="block text-[13px] text-ink-muted mb-1.5">Business *</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {BUSINESS_TYPES.map((t) => (
-                <button key={t} type="button" onClick={() => setBusinessType(t)} className={cn('px-2 py-2 rounded-md border text-[12.5px] font-medium transition-all', businessType === t ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50')}>
-                  {TYPE_LABEL[t]}
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-[13px] text-ink-muted">Business *{!editing && <span className="text-[11.5px]"> (select one or more, the amount is shared equally)</span>}</label>
+              {!editing && (
+                <button type="button" onClick={() => setPicked(allPicked ? [] : [...BUSINESS_TYPES])} className="text-[12px] text-brand font-medium hover:underline">
+                  {allPicked ? 'Clear' : 'Select all'}
                 </button>
-              ))}
+              )}
             </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {BUSINESS_TYPES.map((t) => {
+                const on = editing ? businessType === t : picked.includes(t);
+                return (
+                  <button key={t} type="button" onClick={() => (editing ? setBusinessType(t) : togglePick(t))} className={cn('relative px-2 py-2 rounded-md border text-[12.5px] font-medium transition-all', on ? 'bg-brand text-white border-brand shadow-sm' : 'bg-white border-ink-border text-ink-muted hover:bg-gray-50')}>
+                    {!editing && on && <Check className="w-3 h-3 absolute top-1 right-1" />}
+                    {TYPE_LABEL[t]}
+                  </button>
+                );
+              })}
+            </div>
+            {!editing && picked.length > 1 && Number(amount) > 0 && (() => {
+              const shares = splitAmount(Math.round(Number(amount)), picked.length);
+              return (
+                <div className="mt-2 px-3 py-2 rounded-md bg-orange-50 border border-orange-100 text-[12.5px] text-ink">
+                  <b>{inr(Math.round(Number(amount)))}</b> shared by {picked.length} businesses:
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1">
+                    {picked.map((t, i) => <span key={t}>{TYPE_LABEL[t]}: <b className="text-orange-700">{inr(shares[i])}</b></span>)}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -805,7 +848,7 @@ function AddExpenseModal({ userName, expense, onClose, onSuccess }: { userName: 
         </div>
         <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border">
           <button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button>
-          <button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Saving…' : editing ? 'Save Changes' : 'Save Expense'}</button>
+          <button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Saving…' : editing ? 'Save Changes' : picked.length > 1 ? `Save for ${picked.length} businesses` : 'Save Expense'}</button>
         </div>
       </div>
     </div>
