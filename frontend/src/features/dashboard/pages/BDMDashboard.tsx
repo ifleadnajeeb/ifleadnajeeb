@@ -2,6 +2,7 @@ import { Users, Flame, Clock, TrendingUp, AlertCircle } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
 import { MyTargetCard } from '@/features/targets/TargetsPanel';
 import { CelebrationsCard } from '@/features/people/ImportantDates';
+import { RenewalsCard } from '@/features/renewals/RenewalAlerts';
 
 const TEAM = [
   { name: 'Rashin',     active: 41, due: 9,  done: 6, od: 3, hot: 2 },
@@ -31,6 +32,7 @@ export default function BDMDashboard() {
       <MyTargetCard />
 
       <CelebrationsCard />
+      <RenewalsCard />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-white border border-ink-border rounded-xl p-4 shadow-sm">

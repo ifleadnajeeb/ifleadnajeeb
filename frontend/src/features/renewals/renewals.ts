@@ -2,10 +2,10 @@ import { api } from '@/shared/api/client';
 
 export type Renewal = {
   id: string; clientName: string; phone: string; domain: string;
-  renewalDate: string; years: number; notes?: string;
+  purchaseDate?: string; renewalDate: string; years: number; notes?: string;
   createdById?: string; createdByName?: string; updatedAt?: string;
 };
-export type RenewalInput = Pick<Renewal, 'clientName' | 'phone' | 'domain' | 'renewalDate' | 'years' | 'notes'>;
+export type RenewalInput = Pick<Renewal, 'clientName' | 'phone' | 'domain' | 'purchaseDate' | 'renewalDate' | 'years' | 'notes'>;
 
 export const RENEWAL_ROLES = ['ADMIN', 'CEO', 'BDM', 'GM', 'WEB_DEVELOPER', 'SOFTWARE_DEVELOPER'];
 export const ALERT_DAYS = 30;
@@ -35,7 +35,22 @@ export function addYears(date: string, years: number) {
   return t.toISOString().slice(0, 10);
 }
 
+/** Same day, N days earlier/later */
+export function addDays(date: string, days: number) {
+  return new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+}
+
+/** Short form for reminders, e.g. 05 Jan 2027 */
+export const fmtDay = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 export const fmtDate = (d: string) => d.split('-').reverse().join('/');
+
+/** Wording used in reminder messages: "in 12 days", "today", "5 days ago" */
+export function whenText(n: number) {
+  if (n < 0) return `expired ${-n} day${n === -1 ? '' : 's'} ago`;
+  if (n === 0) return 'due today';
+  return `due in ${n} day${n === 1 ? '' : 's'}`;
+}
 
 export function dueLabel(n: number) {
   if (n < 0) return `Expired ${-n} day${n === -1 ? '' : 's'} ago`;

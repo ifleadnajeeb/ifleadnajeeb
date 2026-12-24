@@ -19,7 +19,7 @@ const canUse = (req: AuthRequest) => DEV_ROLES.includes(role(req)) || MANAGER_RO
 
 type Renewal = {
   id: string; clientName: string; phone: string; domain: string;
-  renewalDate: string; years: number; notes?: string;
+  purchaseDate?: string; renewalDate: string; years: number; notes?: string;
   createdById?: string; createdByName?: string; updatedAt?: string;
 };
 
@@ -27,6 +27,7 @@ const Body = z.object({
   clientName: z.string().trim().min(1, 'Enter the client name').max(120),
   phone: z.string().trim().max(30).optional().default(''),
   domain: z.string().trim().min(1, 'Enter the domain name').max(200),
+  purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick the purchase date').optional(),
   renewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick the renewal date'),
   years: z.coerce.number().int().min(1).max(10).default(1),
   notes: z.string().trim().max(300).optional().default(''),

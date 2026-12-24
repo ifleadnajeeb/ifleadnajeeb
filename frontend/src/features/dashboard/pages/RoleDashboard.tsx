@@ -20,6 +20,7 @@ export default function RoleDashboard() {
       default:           return <DashboardHome />;
     }
   })();
-  // renewals expiring within 30 days: Admin, CEO, GM and developers (the banner hides itself for other roles)
-  return (<>{user.role !== 'SALES_HEAD' && <RenewalAlerts />}{page}</>);
+  // Admin and GM get the "Domain renewals" card inside their dashboard; CEO and developers get this banner
+  // (it shows only when something is due within 30 days, and hides itself for other roles)
+  return (<>{!['ADMIN', 'BDM', 'SALES_HEAD'].includes(user.role) && <RenewalAlerts />}{page}</>);
 }
