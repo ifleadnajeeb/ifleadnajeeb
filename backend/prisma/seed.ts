@@ -52,7 +52,7 @@ const ROLE_PERMISSIONS: Record<RoleName, string[]> = {
     'notifications:*', 'ai:*', 'users:read', 'users:create',
   ],
   SALES_HEAD: [
-    'dashboard:read', 'leads:read', 'leads:create', 'leads:update', 'leads:assign',
+    'dashboard:read', 'leads:read', 'leads:create', 'leads:update', 'leads:assign', 'leads:delete',
     'customers:read', 
     'customers:create', // 👈 Added
     'customers:update', // 👈 Added
