@@ -1,8 +1,8 @@
 // @ts-nocheck — TODO: fix types
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { X, CheckCircle2 } from 'lucide-react';
+import { X, CheckCircle2, Search, ChevronDown, Check } from 'lucide-react';
 import { toast } from '@/shared/utils/toast';
 import { leadsService, FollowupResult } from '../services/leads.service';
 
@@ -55,6 +55,74 @@ function addDays(days: number): string {
   d.setDate(d.getDate() + days);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Result picker with a search box: type to filter, ↑/↓ + Enter to choose, Esc to close */
+function ResultPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const list = RESULTS.filter((r) => r.value.toLowerCase().includes(q.trim().toLowerCase()));
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+  useEffect(() => { setActive(0); }, [q]);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
+
+  const openIt = () => {
+    setQ('');
+    setActive(Math.max(0, RESULTS.findIndex((r) => r.value === value)));
+    setOpen(true);
+  };
+  const pick = (v: string) => { onChange(v); setOpen(false); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, list.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (list[active]) pick(list[active].value); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+  };
+  const current = RESULTS.find((r) => r.value === value);
+
+  return (
+    <div ref={boxRef} className="relative">
+      <button type="button" onClick={() => (open ? setOpen(false) : openIt())}
+        className={`w-full h-10 px-3 border rounded-md text-[14px] bg-white flex items-center justify-between text-left transition-colors ${open ? 'border-brand ring-2 ring-brand/10' : 'border-ink-border hover:border-brand/40'}`}>
+        <span className="truncate">
+          {value}
+          {current?.closes && <span className="text-ink-muted"> — closes lead</span>}
+        </span>
+        <ChevronDown className={`w-4 h-4 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.15 }}
+          className="absolute z-20 left-0 right-0 mt-1 bg-white border border-ink-border rounded-lg shadow-xl overflow-hidden">
+          <div className="relative border-b border-ink-border">
+            <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
+              placeholder="Search result…" className="w-full h-10 pl-9 pr-3 text-[14px] focus:outline-none" />
+          </div>
+          <div ref={listRef} className="max-h-56 overflow-y-auto py-1">
+            {list.length === 0 && <div className="px-3 py-3 text-[13px] text-ink-muted text-center">No match for “{q}”</div>}
+            {list.map((r, i) => (
+              <button type="button" key={r.value} data-i={i} onMouseEnter={() => setActive(i)} onClick={() => pick(r.value)}
+                className={`w-full px-3 py-2 text-left text-[14px] flex items-center justify-between ${i === active ? 'bg-brand-light text-brand' : 'text-ink'}`}>
+                <span>{r.value}{r.closes && <span className="text-[12px] text-ink-muted"> — closes lead</span>}</span>
+                {r.value === value && <Check className="w-4 h-4 text-brand" />}
+              </button>
+            ))}
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
 }
 
 export function FollowUpModal({ lead, onClose, onSuccess }: Props) {
@@ -208,19 +276,7 @@ export function FollowUpModal({ lead, onClose, onSuccess }: Props) {
             <label className="block text-[13px] text-ink-muted mb-1.5">
               Result
             </label>
-            <select
-              value={result}
-              onChange={(e) => handleResultChange(e.target.value)}
-              className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px]
-                         bg-white focus:outline-none focus:border-brand"
-            >
-              {RESULTS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.value}
-                  {r.closes ? '  — closes lead' : ''}
-                </option>
-              ))}
-            </select>
+            <ResultPicker value={result} onChange={handleResultChange} />
           </div>
 
           {/* Note */}
