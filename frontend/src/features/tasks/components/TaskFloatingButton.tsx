@@ -29,6 +29,14 @@ export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}
   // Tasks we've already rung for (so we don't re-ring the same one)
   const rungTaskIds = useRef<Set<string>>(new Set());
 
+  // The dashboard "My quick tasks" card opens this form (only the floating copy listens, so one form opens)
+  useEffect(() => {
+    if (inline) return;
+    const openForm = () => { unlockAudio(); setOpen(true); };
+    window.addEventListener('quick-task:open', openForm);
+    return () => window.removeEventListener('quick-task:open', openForm);
+  }, [inline]);
+
   // Keep ref in sync so the interval closure sees the current value
   useEffect(() => {
     activeReminderRef.current = activeReminder;
@@ -186,6 +194,7 @@ export function TaskFloatingButton({ inline = false }: { inline?: boolean } = {}
         reminderAt,
       } as any);
       qc.invalidateQueries({ queryKey: ['tasks'] });
+      qc.invalidateQueries({ queryKey: ['quick-tasks'] });
       close();
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Failed');

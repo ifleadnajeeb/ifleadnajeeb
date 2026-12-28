@@ -13,6 +13,7 @@ import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
 import { CelebrationsCard } from '@/features/people/ImportantDates';
 import { RenewalsCard } from '@/features/renewals/RenewalAlerts';
+import { QuickTasksCard } from '@/features/tasks/components/QuickTasksCard';
 import { PendingTasksModal } from '../components/PendingTasksModal';
 
 type Range = 'today' | '7d' | '30d' | 'month' | 'lastMonth';
@@ -161,7 +162,8 @@ export default function AdminDashboard() {
           <Alerts alerts={data?.alerts || []} />
         </motion.div>
 
-        <motion.div variants={rise} className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+        <motion.div variants={rise} className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+          <QuickTasksCard />
           <CelebrationsCard />
           <RenewalsCard />
         </motion.div>

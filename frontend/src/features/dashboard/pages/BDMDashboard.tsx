@@ -3,6 +3,7 @@ import { useAuth } from '@/app/providers/auth-provider';
 import { MyTargetCard } from '@/features/targets/TargetsPanel';
 import { CelebrationsCard } from '@/features/people/ImportantDates';
 import { RenewalsCard } from '@/features/renewals/RenewalAlerts';
+import { QuickTasksCard } from '@/features/tasks/components/QuickTasksCard';
 
 const TEAM = [
   { name: 'Rashin',     active: 41, due: 9,  done: 6, od: 3, hot: 2 },
@@ -30,6 +31,8 @@ export default function BDMDashboard() {
       </div>
 
       <MyTargetCard />
+
+      <QuickTasksCard />
 
       <CelebrationsCard />
       <RenewalsCard />

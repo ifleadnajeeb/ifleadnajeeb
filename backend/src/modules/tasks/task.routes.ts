@@ -5,12 +5,14 @@ import { validate } from '../../middleware/validation.middleware.js';
 import { audit } from '../../services/audit.service.js';
 import { CreateTaskSchema, UpdateTaskSchema, ListTasksQuerySchema, MoveTaskSchema } from './task.schema.js';
 import { taskController } from './task.controller.js';
+import quickTasksRouter from './quick-tasks.routes.js';
 
 const router = Router();
 router.use(authenticate);
 
 // 1. SPECIFIC ROUTES (Must be before /:id)
 router.get('/reminders/due', taskController.dueReminders);
+router.use('/quick', quickTasksRouter); // dashboard "My quick tasks"
 
 // 2. GENERAL ROUTES
 router.get('/', validate(ListTasksQuerySchema, 'query'), taskController.list);
