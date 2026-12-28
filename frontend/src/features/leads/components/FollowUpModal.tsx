@@ -22,6 +22,7 @@ const RESULTS: {
 }[] = [
   { value: 'No answer',            status: 'CONTACTED',   nextAction: 'Call customer',          days: 1, closes: false },
   { value: 'Call back later',      status: 'CONTACTED',   nextAction: 'Call customer',          days: 1, closes: false },
+  { value: 'Slightly interested',  status: 'CONTACTED',   nextAction: 'Follow up later',        days: 3, closes: false },
   { value: 'Interested',           status: 'QUALIFIED',   nextAction: 'Send quotation',         days: 2, closes: false },
   { value: 'Very interested',      status: 'QUALIFIED',   nextAction: 'Send quotation',         days: 1, closes: false },
   { value: 'Requested quotation',  status: 'PROPOSAL',    nextAction: 'Send quotation',         days: 2, closes: false },

@@ -26,6 +26,7 @@ export const RESULT_RULES: Record<
 > = {
   'No answer':              { status: 'CONTACTED',   nextAction: 'Call customer',           days: 1, xp: 10,  closes: false },
   'Call back later':        { status: 'CONTACTED',   nextAction: 'Call customer',           days: 1, xp: 10,  closes: false },
+  'Slightly interested':    { status: 'CONTACTED',   nextAction: 'Follow up later',         days: 3, xp: 10,  closes: false },
   'Interested':             { status: 'QUALIFIED',   nextAction: 'Send quotation',          days: 2, xp: 20,  closes: false },
   'Very interested':        { status: 'QUALIFIED',   nextAction: 'Send quotation',          days: 1, xp: 20,  closes: false },
   'Requested quotation':    { status: 'PROPOSAL',    nextAction: 'Send quotation',          days: 2, xp: 25,  closes: false },
