@@ -12,6 +12,7 @@ import { EditLeadModal } from '../components/EditLeadModal';
 import { WhatsAppModal } from '../components/WhatsAppModal';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { AccessDenied } from '@/shared/permissions/AccessDenied';
+import { motion } from 'framer-motion';
 import { cn } from '@/shared/utils/cn';
 import { api } from '@/shared/api/client';
 import { BulkImportModal } from '../components/BulkImportModal';
@@ -278,9 +279,10 @@ export default function LeadsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {(Array.isArray(data) ? data : (data?.data || [])).map((lead) => (
+                  {(Array.isArray(data) ? data : (data?.data || [])).map((lead, i) => (
                     <LeadRow
                       key={lead.id}
+                      index={i}
                       lead={lead}
                       isSelected={selected.has(lead.id)}
                       onToggleSelect={() => toggleOne(lead.id)}
@@ -437,10 +439,11 @@ export default function LeadsPage() {
 }
 
 function LeadRow({
-  lead, isSelected, onToggleSelect, onOpen, onFollowup, onEdit, onDelete, onWhatsApp,
+  lead, index = 0, isSelected, onToggleSelect, onOpen, onFollowup, onEdit, onDelete, onWhatsApp,
   onDescClick,
 }: {
   lead: Lead;
+  index?: number;
   isSelected: boolean;
   onToggleSelect: () => void;
   onOpen: () => void;
@@ -461,7 +464,10 @@ function LeadRow({
   };
 
   return (
-    <tr className={cn('border-b border-ink-border last:border-0 hover:bg-brand-light transition-colors', isSelected && 'bg-brand-light/50')}>
+    <motion.tr
+      initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, delay: Math.min(index, 12) * 0.025 }}
+      className={cn('border-b border-ink-border last:border-0 hover:bg-brand-light transition-colors', isSelected && 'bg-brand-light/50')}>
       <td className="px-2 py-2.5">
         <input
           type="checkbox"
@@ -577,7 +583,7 @@ function LeadRow({
           </button>
         </CanDo>
       </td>
-    </tr>
+    </motion.tr>
   );
 }
 

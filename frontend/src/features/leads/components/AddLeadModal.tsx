@@ -13,7 +13,7 @@ interface Props {
 }
 
 const SOURCES = ['manual', 'website', 'facebook', 'instagram', 'whatsapp', 'referral', 'walk-in'];
-const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'HOT']; // must match the database (LeadPriority)
 const STATUSES = ['NEW', 'CONTACTED', 'QUALIFIED', 'PROPOSAL', 'NEGOTIATION'];
 
 function analyzePhone(raw: string): { 

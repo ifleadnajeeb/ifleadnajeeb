@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, AlertCircle, Calendar as CalIcon, CheckCircle2 } from 'lucide-react';
 import { followupsService, Followup } from '../services/followups.service';
+import { motion } from 'framer-motion';
 import { cn } from '@/shared/utils/cn';
+import { toast } from '@/shared/utils/toast';
+import { FollowUpModal } from '@/features/leads/components/FollowUpModal';
 import { useAuth } from '@/app/providers/auth-provider';
 
 type Group = 'overdue' | 'today' | 'upcoming' | 'completed';
@@ -22,6 +25,7 @@ export default function FollowupsPage() {
   const [page, setPage] = useState(1);
   const [completing, setCompleting] = useState<string | null>(null);
   const [selectedFollowup, setSelectedFollowup] = useState<Followup | null>(null);
+  const [followupLead, setFollowupLead] = useState<{ id: string; name: string } | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['followups', group, page, showMine, user?.id],
@@ -38,15 +42,17 @@ export default function FollowupsPage() {
   // Filter by current user if showMine is true
   
 
+  // With a lead: open the same follow-up form as the Leads page (records the result and books the next one).
+  // Without a lead: just mark it done.
   const onComplete = async (f: Followup) => {
-    const result = prompt(`Mark "${f.title}" as done.\n\nResult (e.g. Interested, Call back later):`);
-    if (result === null) return;
+    if (f.lead) { setFollowupLead({ id: f.lead.id, name: f.lead.name }); return; }
     setCompleting(f.id);
     try {
-      await followupsService.complete(f.id, { result: result || undefined });
+      await followupsService.complete(f.id, {});
       qc.invalidateQueries({ queryKey: ['followups'] });
+      toast('Follow-up done', f.title);
     } catch (e: any) {
-      alert(e?.response?.data?.message || 'Failed to complete');
+      toast('Could not save', e?.response?.data?.message || 'Please try again.', 'error');
     } finally {
       setCompleting(null);
     }
@@ -121,10 +127,12 @@ export default function FollowupsPage() {
                 </tr>
               </thead>
               <tbody>
-                {(Array.isArray(data) ? data : (data?.data || [])).map((f) => {
+                {(Array.isArray(data) ? data : (data?.data || [])).map((f, i) => {
                   const overdue = f.status === 'PENDING' && new Date(f.dueAt) < new Date();
                   return (
-                    <tr key={f.id} className="border-t border-ink-border hover:bg-brand-light/40">
+                    <motion.tr key={f.id} className="border-t border-ink-border hover:bg-brand-light/40 transition-colors"
+                      initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.22, delay: Math.min(i, 12) * 0.025 }}>
                       <td className="px-5 py-3 font-medium text-ink">{f.title}</td>
                       <td className="px-5 py-3 text-ink-muted">{f.lead?.name ?? '—'}</td>
                       <td className="px-5 py-3">
@@ -160,7 +168,7 @@ export default function FollowupsPage() {
                           <button
                             onClick={() => onComplete(f)}
                             disabled={completing === f.id}
-                            className="px-3 py-1.5 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover disabled:opacity-50"
+                            className="px-3 py-1.5 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50"
                           >
                             {completing === f.id ? 'Saving…' : 'Mark done'}
                           </button>
@@ -168,7 +176,7 @@ export default function FollowupsPage() {
                           <span className="text-[12px] text-ink-muted">Completed</span>
                         )}
                       </td>
-                    </tr>
+                    </motion.tr>
                   );
                 })}
               </tbody>
@@ -188,6 +196,12 @@ export default function FollowupsPage() {
           </div>
         )}
       </div>
+
+      <FollowUpModal
+        lead={followupLead}
+        onClose={() => setFollowupLead(null)}
+        onSuccess={() => qc.invalidateQueries({ queryKey: ['followups'] })}
+      />
 
       {selectedFollowup && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" onClick={() => setSelectedFollowup(null)}>

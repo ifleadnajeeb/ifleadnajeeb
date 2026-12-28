@@ -1,7 +1,9 @@
 // @ts-nocheck — TODO: fix types
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { X, CheckCircle2, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import { X, CheckCircle2 } from 'lucide-react';
+import { toast } from '@/shared/utils/toast';
 import { leadsService, FollowupResult } from '../services/leads.service';
 
 interface Props {
@@ -46,10 +48,12 @@ const NEXT_ACTIONS = [
   'Other (Manual)'
 ];
 
+/** Today + N days as YYYY-MM-DD in the user's own time zone (toISOString would give yesterday before 5:30 AM in India) */
 function addDays(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export function FollowUpModal({ lead, onClose, onSuccess }: Props) {
@@ -64,7 +68,21 @@ export function FollowUpModal({ lead, onClose, onSuccess }: Props) {
   const [nextTime, setNextTime] = useState('10:30');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState<FollowupResult | null>(null);
+
+  // start with a fresh form every time a lead is opened
+  useEffect(() => {
+    if (!lead) return;
+    setMethod('Phone');
+    setResult('Interested');
+    setNote('');
+    setNextAction('Send quotation');
+    setIsManualAction(false);
+    setManualAction('');
+    setNextDate(addDays(2));
+    setNextTime('10:30');
+    setSubmitting(false);
+    setError('');
+  }, [lead?.id]);
 
   if (!lead) return null;
 
@@ -104,9 +122,19 @@ export function FollowUpModal({ lead, onClose, onSuccess }: Props) {
         nextDate: closesLead ? null : nextDate,
         nextTime: closesLead ? null : nextTime,
       });
-      setSuccess(res);
       queryClient.invalidateQueries({ queryKey: ['leads'] });
+      queryClient.invalidateQueries({ queryKey: ['followups'] });
+      const next = res?.suggestedNextDate
+        ? new Date(res.suggestedNextDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+        : '';
+      toast(
+        'Follow-up saved',
+        res?.closesLead
+          ? `${lead.name} is now closed as ${String(res.newStatus || '').toLowerCase()}.`
+          : `${lead.name}: ${res?.suggestedNextAction || 'next follow-up'}${next ? ` on ${next}` : ''}`,
+      );
       onSuccess?.();
+      onClose();
     } catch (err: any) {
       setError(
         err?.response?.data?.message ||
@@ -117,77 +145,17 @@ export function FollowUpModal({ lead, onClose, onSuccess }: Props) {
     }
   };
 
-  // ─── Success screen ───
-  if (success) {
-    return (
-      <div
-        className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4"
-        onClick={onClose}
-      >
-        <div
-          className="bg-white rounded-2xl shadow-2xl max-w-[440px] w-full p-6 text-center"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-green-50 flex items-center justify-center">
-            <CheckCircle2 className="w-8 h-8 text-green-600" />
-          </div>
-          <h2 className="text-xl font-bold text-ink mb-1">Mission Complete!</h2>
-          <p className="text-[14px] text-ink-muted mb-5">
-            {lead.name} follow-up recorded as <strong>{result}</strong>
-          </p>
-
-          <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-light border border-brand-lightBorder mb-4">
-            <Sparkles className="w-4 h-4 text-brand" />
-            <span className="text-[15px] font-bold text-brand">
-              +{success.xp} XP
-            </span>
-          </div>
-
-          {success.closesLead ? (
-            <p className="text-[13.5px] text-ink-muted mb-5">
-              This lead is now closed as <strong>{success.newStatus}</strong>.
-            </p>
-          ) : (
-            <div className="text-[13.5px] text-ink-muted mb-5 leading-relaxed">
-              Next follow-up:{' '}
-              <strong className="text-ink">
-                {success.suggestedNextAction}
-              </strong>
-              {success.suggestedNextDate && (
-                <>
-                  {' '}
-                  on{' '}
-                  <strong className="text-ink">
-                    {new Date(success.suggestedNextDate).toLocaleDateString(
-                      'en-IN',
-                      { day: '2-digit', month: 'short' }
-                    )}
-                  </strong>
-                </>
-              )}
-            </div>
-          )}
-
-          <button
-            onClick={onClose}
-            className="w-full h-11 rounded-lg bg-brand text-white font-medium
-                       hover:bg-brand-hover transition-colors"
-          >
-            Continue
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   // ─── Form ───
   return (
-    <div
+    <motion.div
       className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4 overflow-y-auto"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.18 }}
       onClick={onClose}
     >
-      <div
+      <motion.div
         className="bg-white rounded-2xl shadow-2xl max-w-[520px] w-full my-8"
+        initial={{ opacity: 0, y: 18, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 30 }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -364,11 +332,11 @@ export function FollowUpModal({ lead, onClose, onSuccess }: Props) {
                        hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed
                        transition-colors flex items-center gap-1.5"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            {submitting ? 'Saving…' : 'Complete mission'}
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {submitting ? 'Saving…' : 'Save follow-up'}
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

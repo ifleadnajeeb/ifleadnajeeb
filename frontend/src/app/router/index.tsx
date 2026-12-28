@@ -17,7 +17,6 @@ const UserPanelPage = lazy(() => import('@/features/users/pages/UserPanelPage'))
 const AttendancePage = lazy(() => import('@/features/attendance/pages/AttendancePage'));
 const ConfigPage = lazy(() => import('@/features/config/pages/ConfigPage'));
 const AuditLogsPage = lazy(() => import('@/features/audit/pages/AuditLogsPage'));
-const MissionsPage = lazy(() => import('@/features/missions/pages/MissionsPage'));
 const FollowupsPage = lazy(() => import('@/features/followups/pages/FollowupsPage'));
 const IntegrationsPage = lazy(() => import('@/features/integrations/pages/IntegrationsPage'));
 const VoicePage = lazy(() => import('@/features/ai/voice/VoicePage'));
@@ -82,7 +81,7 @@ export const router = createBrowserRouter([
           { path: '/attendance', element: <SuspenseWrap><AttendancePage /></SuspenseWrap> },
           { path: '/config', element: <SuspenseWrap><ConfigPage /></SuspenseWrap> },
           { path: '/audit', element: <SuspenseWrap><AuditLogsPage /></SuspenseWrap> },
-          { path: '/missions', element: <SuspenseWrap><MissionsPage /></SuspenseWrap> },
+          { path: '/missions', element: <Navigate to="/followups" replace /> }, // Missions section removed; old links go to Follow-ups
           { path: '/followups', element: <SuspenseWrap><FollowupsPage /></SuspenseWrap> },
           { path: '/integrations', element: <SuspenseWrap><IntegrationsPage /></SuspenseWrap> },
           { path: '/voice', element: <SuspenseWrap><VoicePage /></SuspenseWrap> },

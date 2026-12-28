@@ -6,7 +6,6 @@ import {
   CalendarCheck,
   Clock,
   Calendar,
-  Target,
   CheckSquare,
   FileText,
   BarChart3,
@@ -36,7 +35,6 @@ interface NavItem {
 const NAV: NavItem[] = [
   { label: 'Dashboard',        href: '/dashboard',        icon: LayoutDashboard, permission: 'dashboard:read' },
   { label: 'Team Performance', href: '/team-performance', icon: UsersRound,      permission: 'users:read' },
-  { label: 'Missions',      href: '/missions',     icon: Target,          permission: 'followups:read' },
   { label: 'Leads',         href: '/leads',        icon: Users,           permission: 'leads:read' },
   { label: 'Customers',     href: '/customers',    icon: UserSquare,      permission: 'customers:read' },
   { label: 'Follow-ups',    href: '/followups',    icon: Clock,           permission: 'followups:read' },

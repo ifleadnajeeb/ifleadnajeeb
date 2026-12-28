@@ -65,7 +65,7 @@ export default function BDMDashboard() {
             <TrendingUp className="w-4 h-4 text-success" />
           </div>
           <div className="text-[26px] font-bold text-success leading-tight">{sum('done')}</div>
-          <div className="text-[12px] text-ink-muted mt-0.5">Missions</div>
+          <div className="text-[12px] text-ink-muted mt-0.5">Follow-ups</div>
         </div>
       </div>
 

@@ -613,7 +613,13 @@ export const leadService = {
               company: r.company?.toString().trim() || null,
               source: (r.source?.toString().trim().toLowerCase() as any) || 'manual',
               status: (r.status?.toString().trim().toUpperCase() as any) || 'NEW',
-              priority: (r.priority?.toString().trim().toUpperCase() as any) || 'MEDIUM',
+              priority: (() => {
+                const p = r.priority?.toString().trim().toUpperCase() || '';
+                if (['LOW', 'MEDIUM', 'HIGH', 'HOT'].includes(p)) return p as any;
+                if (p === 'COLD') return 'LOW';
+                if (p === 'URGENT' || p === 'WARM') return p === 'URGENT' ? 'HOT' : 'HIGH';
+                return 'MEDIUM';
+              })(),
               value: r.value ?? null,
               notes: r.notes?.toString().trim() || null,
               assignedToId: actor.id,

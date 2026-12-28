@@ -90,10 +90,10 @@ export default function BDEDashboard() {
       <div className="bg-white border border-ink-border rounded-xl p-5 shadow-sm">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h2 className="text-base font-semibold text-ink">Today's missions</h2>
+            <h2 className="text-base font-semibold text-ink">Today's follow-ups</h2>
             <p className="text-[13px] text-ink-muted">Your priority follow-ups</p>
           </div>
-          <a href="/missions" className="text-[13px] font-medium text-brand hover:underline">
+          <a href="/followups" className="text-[13px] font-medium text-brand hover:underline">
             View all →
           </a>
         </div>
