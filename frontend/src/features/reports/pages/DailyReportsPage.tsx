@@ -7,6 +7,8 @@ import {
 import { operationsService } from '@/features/operations/services/operations.service';
 import { cn } from '@/shared/utils/cn';
 import { WORK_CATEGORIES, OTHER_WORK, workTypeOf } from '@/shared/constants/workTypes';
+import { ExtraWorkReport } from '@/features/extra-work/ExtraWorkReport';
+import { extraWorkService, dayStartISO, dayEndISO } from '@/features/extra-work/extraWork';
 
 // ─── helpers ───
 /** Local YYYY-MM-DD (toISOString() is UTC and gives yesterday's date in IST before 5:30 AM). */
@@ -85,9 +87,17 @@ export default function DailyReportsPage() {
   }
   const typeCount = (t: string) => worksPerType.get(t)?.size ?? 0;
 
-  const uniqueEmployees = Array.from(new Map(
-    rawReports.map((r: any) => [r.employeeId, { id: r.employeeId, name: r.employee?.name || 'Unknown' }])
-  ).values()).sort((a: any, b: any) => a.name.localeCompare(b.name));
+  // Extra Work entries for the same dates (same cache as the Extra Work section below)
+  const extraQ = useQuery({
+    queryKey: ['extra-work', 'report', startDate, endDate],
+    queryFn: () => extraWorkService.list({ from: dayStartISO(startDate), to: dayEndISO(endDate) }),
+    refetchInterval: 60_000,
+  });
+
+  const uniqueEmployees = Array.from(new Map([
+    ...(extraQ.data ?? []).filter((x) => x.employeeId).map((x) => [x.employeeId, { id: x.employeeId, name: x.employee?.name || 'Unknown' }] as const),
+    ...rawReports.map((r: any) => [r.employeeId, { id: r.employeeId, name: r.employee?.name || 'Unknown' }] as const),
+  ]).values()).sort((a: any, b: any) => a.name.localeCompare(b.name));
 
   const filteredReports = rawReports.filter((r: any) => {
     const wt = workTypeOf(r.task?.title);
@@ -406,6 +416,15 @@ export default function DailyReportsPage() {
           </div>
         </div>
       )}
+
+      {/* Extra Work entries (added by employees besides their assigned works) */}
+      <ExtraWorkReport
+        startDate={startDate}
+        endDate={endDate}
+        employeeId={selectedEmployee}
+        search={search}
+        onPickEmployee={setSelectedEmployee}
+      />
 
       {/* VIEW REPORT MODAL */}
       {selectedReport && (

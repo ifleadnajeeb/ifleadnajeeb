@@ -5,7 +5,7 @@ import { useAuth } from '@/app/providers/auth-provider';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Plus, Search, LayoutGrid, List as ListIcon, X, Calendar, PieChart, CheckCircle2, Clock, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Plus, Search, LayoutGrid, List as ListIcon, X, Calendar, PieChart, CheckCircle2, Clock, AlertCircle, ArrowLeft, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   tasksService, Task, TaskStatus, TaskPriority,
@@ -15,6 +15,7 @@ import { cn } from '@/shared/utils/cn';
 import { CanDo } from '@/shared/permissions/CanDo';
 import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
 import { RenewalAlerts } from '@/features/renewals/RenewalAlerts';
+import { ExtraWorkPanel } from '@/features/extra-work/ExtraWorkPanel';
 
 const COLUMNS: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'DONE', 'CANCELLED'];
 const PRIORITIES: TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
@@ -58,7 +59,7 @@ export default function TasksPage() {
   const filterUserId = searchParams.get('userId');
   const filterUserName = searchParams.get('userName');
   
-  const [view, setView] = useState<'kanban' | 'list' | 'reports'>('kanban');
+  const [view, setView] = useState<'kanban' | 'list' | 'reports' | 'extra'>('kanban');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(!!customerName);
@@ -179,6 +180,11 @@ export default function TasksPage() {
             <button onClick={() => setView('reports')} className={`px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors ${view === 'reports' ? 'bg-white text-ink shadow-sm' : 'text-ink-muted hover:text-ink'}`}>
               <PieChart className="w-3.5 h-3.5 inline mr-1" /> Reports
             </button>
+            {isOpsRole && (
+              <button onClick={() => setView('extra')} className={`px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors ${view === 'extra' ? 'bg-white text-brand shadow-sm' : 'text-ink-muted hover:text-ink'}`}>
+                <Sparkles className="w-3.5 h-3.5 inline mr-1" /> Extra Work
+              </button>
+            )}
           </div>
           
           <button onClick={() => setDailyReportOpen(true)} className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-ink-border bg-white text-ink text-[13.5px] font-medium hover:bg-brand-light transition-colors">
@@ -192,7 +198,9 @@ export default function TasksPage() {
         </div>
       </div>
       
-      {view !== 'reports' && (
+      {view === 'extra' && <ExtraWorkPanel />}
+
+      {view !== 'reports' && view !== 'extra' && (
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
           <input
