@@ -33,7 +33,7 @@ async function scopeWhere(actor: AuthUser): Promise<any> {
   return { ...base, OR: [{ assignedToId: { in: ids } }, { assignedToId: null }] };
 }
 
-async function getAccessible(actor: AuthUser, id: string) {
+export async function getAccessible(actor: AuthUser, id: string) {
   const where = await scopeWhere(actor);
   const conv = await prisma.waConversation.findFirst({ where: { ...where, id } });
   if (!conv) throw new NotFoundError('Conversation not found');

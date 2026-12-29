@@ -1,6 +1,7 @@
 import { Users, Target, TrendingUp, DollarSign } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
 import { QuickTasksCard } from '@/features/tasks/components/QuickTasksCard';
+import { SalesAssistantCard } from '@/features/ai/assistant/SalesAssistantCard';
 
 const FUNNEL = [
   { stage: 'New',         count: 410 },
@@ -45,6 +46,8 @@ export default function CEODashboard() {
       </div>
 
       <QuickTasksCard />
+
+      <SalesAssistantCard />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-white border border-ink-border rounded-xl p-4 shadow-sm">

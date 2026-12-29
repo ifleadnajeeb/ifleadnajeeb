@@ -3,11 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   MessageCircle, Bot, UserRound, Clock, UserX, MailWarning, Search, Send, StickyNote, Check, CheckCheck,
-  AlertCircle, Hand, ArrowLeft, Info, X, Lock, FileText, History, Phone, ExternalLink, Filter, PlugZap,
+  AlertCircle, Hand, ArrowLeft, Info, X, Lock, FileText, History, Phone, ExternalLink, Filter, PlugZap, Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
 import { toast } from '@/shared/utils/toast';
+import { assistantService } from '@/features/ai/assistant/assistant';
 import {
   inboxService, INBOX_ROLES, SERVICES, ConversationRow, ConversationDetail, ConvStatus, ListFilters, WaMsg,
   errMsg, timeAgo, clock, dayOf, showPhone,
@@ -208,6 +209,15 @@ function ChatPane({ id, people, onBack, chatbotReady }: { id: string; people: { 
   const { user } = useAuth();
   const detail = useQuery({ queryKey: ['inbox', 'conv', id], queryFn: () => inboxService.get(id), refetchInterval: 5000 });
   const [mode, setMode] = useState<'reply' | 'note'>('reply');
+  const [suggesting, setSuggesting] = useState(false);
+  const suggest = async () => {
+    setSuggesting(true);
+    try {
+      const r = await assistantService.suggestReply(id, text.trim());
+      setText(r.reply);
+    } catch (e: any) { toast('No suggestion', e?.response?.data?.message || 'Could not write a reply', 'error'); }
+    finally { setSuggesting(false); }
+  };
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
@@ -325,11 +335,17 @@ function ChatPane({ id, people, onBack, chatbotReady }: { id: string; people: { 
           {d.optedOut && (
             <div className="mb-2 text-[12.5px] bg-ink text-white rounded-md px-3 py-1.5">This customer sent STOP. Do not send marketing; only reply to their questions.</div>
           )}
-          <div className="flex gap-1 mb-2">
-            <button onClick={() => setMode('reply')} className={cn('h-7 px-3 rounded-md text-[12.5px] font-medium flex items-center gap-1', mode === 'reply' ? 'bg-brand text-white' : 'text-ink-muted hover:bg-ink-bg')}><Send className="w-3.5 h-3.5" />Reply</button>
-            <button onClick={() => setMode('note')} className={cn('h-7 px-3 rounded-md text-[12.5px] font-medium flex items-center gap-1', mode === 'note' ? 'bg-amber-500 text-white' : 'text-ink-muted hover:bg-ink-bg')}><StickyNote className="w-3.5 h-3.5" />Internal note</button>
+          <div className="flex gap-1 mb-2 items-center min-w-0">
+            <button onClick={() => setMode('reply')} className={cn('h-7 px-3 rounded-md text-[12.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0', mode === 'reply' ? 'bg-brand text-white' : 'text-ink-muted hover:bg-ink-bg')}><Send className="w-3.5 h-3.5" />Reply</button>
+            <button onClick={() => setMode('note')} className={cn('h-7 px-3 rounded-md text-[12.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0', mode === 'note' ? 'bg-amber-500 text-white' : 'text-ink-muted hover:bg-ink-bg')}><StickyNote className="w-3.5 h-3.5" />Internal note</button>
+            {mode === 'reply' && d.windowOpen && (
+              <button disabled={suggesting} onClick={suggest} title="AI drafts a reply from this chat and the CRM record. You check it before sending."
+                className="h-7 px-2.5 rounded-md text-[12.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 text-brand hover:bg-brand-light disabled:opacity-50">
+                <Sparkles className={cn('w-3.5 h-3.5', suggesting && 'animate-pulse')} />{suggesting ? 'Writing…' : 'Suggest reply'}
+              </button>
+            )}
             {mode === 'reply' && d.windowOpen && d.windowClosesAt && (
-              <span className="ml-auto text-[11.5px] text-ink-muted self-center">Reply window open until {clock(d.windowClosesAt)}</span>
+              <span className="ml-auto min-w-0 truncate text-[11.5px] text-ink-muted self-center hidden sm:inline" title={'Reply window open until ' + clock(d.windowClosesAt)}>Reply window open until {clock(d.windowClosesAt)}</span>
             )}
           </div>
           {mode === 'reply' && !d.windowOpen ? (

@@ -40,7 +40,7 @@ async function call(url: string, init: RequestInit): Promise<any> {
   return data;
 }
 
-async function openAiCompatible(base: string, key: string, model: string, system: string, history: ChatTurn[], json: boolean) {
+async function openAiCompatible(base: string, key: string, model: string, system: string, history: ChatTurn[], json: boolean, maxTokens = 700) {
   const data = await call(base.replace(/\/$/, '') + '/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -48,14 +48,15 @@ async function openAiCompatible(base: string, key: string, model: string, system
       model,
       messages: [{ role: 'system', content: system }, ...history],
       temperature: 0.3,
-      max_tokens: 700,
+      max_tokens: maxTokens,
       ...(json ? { response_format: { type: 'json_object' } } : {}),
     }),
   });
   return String(data?.choices?.[0]?.message?.content ?? '');
 }
 
-export async function complete(provider: Provider, modelIn: string, system: string, history: ChatTurn[]): Promise<{ text: string; model: string }> {
+export async function complete(provider: Provider, modelIn: string, system: string, history: ChatTurn[], opts: { maxTokens?: number } = {}): Promise<{ text: string; model: string }> {
+  const mt = opts.maxTokens ?? 700;
   if (!providerStatus()[provider]) throw new LlmError(`No API key for ${provider}. Add ${KEY_NAMES[provider]} on the server.`);
   const model = modelIn || DEFAULT_MODELS[provider];
   if (!model) throw new LlmError('Choose a model name for this provider.');
@@ -63,19 +64,19 @@ export async function complete(provider: Provider, modelIn: string, system: stri
   let text = '';
   switch (provider) {
     case 'groq':
-      text = await openAiCompatible('https://api.groq.com/openai/v1', env.GROQ_API_KEY!, model, system, history, true);
+      text = await openAiCompatible('https://api.groq.com/openai/v1', env.GROQ_API_KEY!, model, system, history, true, mt);
       break;
     case 'openai':
-      text = await openAiCompatible('https://api.openai.com/v1', env.OPENAI_API_KEY!, model, system, history, true);
+      text = await openAiCompatible('https://api.openai.com/v1', env.OPENAI_API_KEY!, model, system, history, true, mt);
       break;
     case 'custom':
-      text = await openAiCompatible(env.AI_CUSTOM_BASE_URL!, env.AI_CUSTOM_API_KEY!, model, system, history, false);
+      text = await openAiCompatible(env.AI_CUSTOM_BASE_URL!, env.AI_CUSTOM_API_KEY!, model, system, history, false, mt);
       break;
     case 'anthropic': {
       const data = await call('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, system, max_tokens: 700, temperature: 0.3, messages: history }),
+        body: JSON.stringify({ model, system, max_tokens: mt, temperature: 0.3, messages: history }),
       });
       text = (data?.content ?? []).filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('');
       break;
@@ -87,7 +88,7 @@ export async function complete(provider: Provider, modelIn: string, system: stri
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
           contents: history.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.content }] })),
-          generationConfig: { temperature: 0.3, maxOutputTokens: 700, responseMimeType: 'application/json' },
+          generationConfig: { temperature: 0.3, maxOutputTokens: mt, responseMimeType: 'application/json' },
         }),
       });
       text = (data?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');

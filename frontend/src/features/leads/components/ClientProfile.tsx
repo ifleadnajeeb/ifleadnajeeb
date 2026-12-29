@@ -6,6 +6,8 @@ import {
   CheckSquare, CalendarCheck, Shield, UserCheck, Brain,
 } from 'lucide-react';
 import { CustomerMemory } from '@/features/handover/CustomerMemory';
+import { CustomerAssistant } from '@/features/ai/assistant/CustomerAssistant';
+import { ASSISTANT_ROLES } from '@/features/ai/assistant/assistant';
 import { MEMORY_ROLES } from '@/features/handover/handover';
 import { useAuth } from '@/app/providers/auth-provider';
 import { leadsService, LeadFactsResponse } from '../services/leads.service';
@@ -27,7 +29,8 @@ type Tab =
   | 'tasks'
   | 'appointments'
   | 'audit'
-  | 'memory';
+  | 'memory'
+  | 'assistant';
 
 const TABS: { id: Tab; label: string; icon: typeof LayoutList }[] = [
   { id: 'overview',     label: 'Overview',     icon: LayoutList },
@@ -38,6 +41,7 @@ const TABS: { id: Tab; label: string; icon: typeof LayoutList }[] = [
   { id: 'appointments', label: 'Appointments', icon: CalendarCheck },
   { id: 'audit',        label: 'Audit',        icon: Shield },
   { id: 'memory',       label: 'Memory',       icon: Brain },
+  { id: 'assistant',    label: 'AI Sales',     icon: Sparkles },
 ];
 
 function fmtDate(d: string | null | undefined) {
@@ -59,6 +63,7 @@ export function ClientProfile({ leadId, onClose }: Props) {
   const [tab, setTab] = useState<Tab>('overview');
   const { user: me } = useAuth();
   const showMemory = MEMORY_ROLES.includes(String(me?.role || '').toUpperCase());
+  const showAssistant = ASSISTANT_ROLES.includes(String(me?.role || '').toUpperCase());
   const [converting, setConverting] = useState(false);
 
   useEffect(() => {
@@ -162,7 +167,7 @@ export function ClientProfile({ leadId, onClose }: Props) {
         {data && (
           <div className="bg-white border-b border-ink-border overflow-x-auto shrink-0">
             <div className="flex px-3">
-              {TABS.filter((t) => t.id !== 'memory' || showMemory).map((t) => {
+              {TABS.filter((t) => (t.id !== 'memory' || showMemory) && (t.id !== 'assistant' || showAssistant)).map((t) => {
                 const Icon = t.icon;
                 return (
                   <button
@@ -272,6 +277,7 @@ export function ClientProfile({ leadId, onClose }: Props) {
               {tab === 'appointments' && <ComingSoonTab label="Appointments" hint="Book an appointment from the Appointments module." />}
               {tab === 'audit' && <AuditTab data={data} />}
               {tab === 'memory' && showMemory && leadId && <CustomerMemory leadId={leadId} />}
+              {tab === 'assistant' && showAssistant && leadId && <CustomerAssistant leadId={leadId} />}
             </>
           )}
         </div>

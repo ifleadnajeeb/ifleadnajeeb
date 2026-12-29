@@ -201,11 +201,13 @@ export const handoverService = {
   },
 
   /** Everything the company knows about one customer, independent of who handles them. */
-  async memory(actor: AuthUser, q: { leadId?: string; customerId?: string }) {
-    if (!VIEW_MEMORY_ROLES.includes(actor.role)) throw new ForbiddenError('Customer memory is for Admin and GM');
+  async memory(actor: AuthUser, q: { leadId?: string; customerId?: string }, opts: { internal?: boolean; leadOnly?: boolean } = {}) {
+    // internal: called by the Personal AI Assistant after it has checked the employee's own lead/account scope.
+    // leadOnly: the employee may see this lead but not the whole account, so the account's other leads stay hidden.
+    if (!opts.internal && !VIEW_MEMORY_ROLES.includes(actor.role)) throw new ForbiddenError('Customer memory is for Admin and GM');
     const org = actor.organizationId;
     const lead = q.leadId ? await prisma.lead.findFirst({ where: { id: q.leadId, organizationId: org } }) : null;
-    const customerId = q.customerId ?? lead?.customerId ?? null;
+    const customerId = opts.leadOnly ? null : (q.customerId ?? lead?.customerId ?? null);
     const customer = customerId ? await prisma.customer.findFirst({ where: { id: customerId, organizationId: org } }) : null;
     if (!lead && !customer) throw new NotFoundError('Customer not found');
     const leads = customer

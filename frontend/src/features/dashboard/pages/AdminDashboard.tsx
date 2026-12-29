@@ -14,6 +14,7 @@ import { cn } from '@/shared/utils/cn';
 import { CelebrationsCard } from '@/features/people/ImportantDates';
 import { RenewalsCard } from '@/features/renewals/RenewalAlerts';
 import { QuickTasksCard } from '@/features/tasks/components/QuickTasksCard';
+import { SalesAssistantCard } from '@/features/ai/assistant/SalesAssistantCard';
 import { PendingTasksModal } from '../components/PendingTasksModal';
 
 type Range = 'today' | '7d' | '30d' | 'month' | 'lastMonth';
@@ -164,6 +165,7 @@ export default function AdminDashboard() {
 
         <motion.div variants={rise} className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
           <QuickTasksCard />
+          <SalesAssistantCard />
           <CelebrationsCard />
           <RenewalsCard />
         </motion.div>
