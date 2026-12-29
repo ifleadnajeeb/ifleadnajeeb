@@ -1,3 +1,4 @@
+import { emit as automationEmit } from '../automation/automation.engine.js';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../../config/database.js';
 import type { AuthUser } from '../../middleware/auth.middleware.js';
@@ -112,7 +113,7 @@ export const handoverService = {
       }
       const counts = { leads: leadIds.length, customers: customerIds.length, chats: chatIds.length, followups, tasks, appointments };
       await tx.auditLog.create({ data: { userId: actor.id, action: 'handover.transfer_all', entityType: 'user', entityId: from.id, metadata: { ...meta, counts, deactivated } } });
-      return { counts, deactivated };
+      return { counts, deactivated, leadIds, customerIds };
     }, { timeout: 30000 });
 
     if (result.counts.leads + result.counts.customers + result.counts.chats + result.counts.followups + result.counts.tasks + result.counts.appointments > 0) {
@@ -125,7 +126,10 @@ export const handoverService = {
         },
       }).catch(() => undefined);
     }
-    return { ...result, from: { id: from.id, name: from.name }, to: { id: to!.id, name: to!.name }, batchId };
+    const { leadIds: movedLeads, customerIds: movedCustomers, ...summary } = result;
+    for (const leadId of movedLeads) automationEmit({ organizationId: actor.organizationId, trigger: 'employee_reassignment', key: `transfer:${batchId}:lead:${leadId}`, leadId });
+    for (const customerId of movedCustomers) automationEmit({ organizationId: actor.organizationId, trigger: 'employee_reassignment', key: `transfer:${batchId}:customer:${customerId}`, customerId });
+    return { ...summary, from: { id: from.id, name: from.name }, to: { id: to!.id, name: to!.name }, batchId };
   },
 
   /** Move one customer (lead and/or account) and, optionally, its open follow-ups, tasks, appointments and chats. */
@@ -197,6 +201,9 @@ export const handoverService = {
         data: { organizationId: actor.organizationId, userId: to.id, type: 'handover', title: `${customer?.name || lead?.name} is now your customer`, body: `${actor.name} transferred this customer to you.`, data: { leadId: lead?.id ?? null, customerId: customer?.id ?? null } },
       }).catch(() => undefined);
     }
+    const stamp = Date.now();
+    for (const leadId of leadIds) automationEmit({ organizationId: actor.organizationId, trigger: 'employee_reassignment', key: `transfer:${stamp}:lead:${leadId}`, leadId });
+    if (customer && !leadIds.length) automationEmit({ organizationId: actor.organizationId, trigger: 'employee_reassignment', key: `transfer:${stamp}:customer:${customer.id}`, customerId: customer.id });
     return { counts, to };
   },
 

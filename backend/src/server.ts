@@ -4,6 +4,7 @@ import { app } from './app.js';
 import { env } from './config/env.js';
 import { prisma } from './config/database.js';
 import { startAutoConvertWorker } from './jobs/autoConvertLeads.js';
+import { startAutomationWorker } from './modules/automation/automation.engine.js';
 
 async function bootstrap() {
   try {
@@ -23,6 +24,7 @@ async function bootstrap() {
 
       // Start background auto-convert worker
       startAutoConvertWorker();
+      startAutomationWorker();
     });
   } catch (err) {
     console.error('❌ Failed to start server:', err);

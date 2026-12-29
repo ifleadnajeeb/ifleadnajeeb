@@ -1,3 +1,4 @@
+import { emit as automationEmit } from '../automation/automation.engine.js';
 import { prisma } from '../../config/database.js';
 import type { AuthUser } from '../../middleware/auth.middleware.js';
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../../shared/errors.js';
@@ -82,6 +83,7 @@ async function recordInbound(organizationId: string, m: ReturnType<typeof parseW
   if (seen) return { duplicate: true };
 
   let conv = await prisma.waConversation.findUnique({ where: { organizationId_phone: { organizationId, phone: m.from } } });
+  let newConversation = false;
   if (!conv) {
     const { lead, customer } = await findCrmRecord(organizationId, m.from);
     let leadId = lead?.id ?? null;
@@ -96,8 +98,10 @@ async function recordInbound(organizationId: string, m: ReturnType<typeof parseW
           },
         });
         leadId = created.id;
+        automationEmit({ organizationId, trigger: 'new_lead', key: created.id, leadId: created.id, label: created.name });
       }
     }
+    newConversation = true;
     try {
       conv = await prisma.waConversation.create({
         data: {
@@ -111,6 +115,7 @@ async function recordInbound(organizationId: string, m: ReturnType<typeof parseW
       });
     } catch (e: any) {
       if (e?.code !== 'P2002') throw e; // created by a parallel webhook
+      newConversation = false;
       conv = await prisma.waConversation.findUniqueOrThrow({ where: { organizationId_phone: { organizationId, phone: m.from } } });
     }
   }
@@ -128,6 +133,7 @@ async function recordInbound(organizationId: string, m: ReturnType<typeof parseW
     throw e;
   }
 
+  if (newConversation) automationEmit({ organizationId, trigger: 'new_whatsapp_enquiry', key: conv.id, leadId: conv.leadId, customerId: conv.customerId, conversationId: conv.id, label: conv.name || '+' + conv.phone });
   const cmd = optCommand(m.body);
   await prisma.waConversation.update({
     where: { id: conv.id },
@@ -262,19 +268,20 @@ export const inboxService = {
   },
 
   /** Store the outgoing message first, then send it, so a failed send is still visible with its error. */
-  async _sendAndStore(actor: AuthUser, conv: { id: string; phone: string; organizationId: string; assignedToId: string | null }, kind: 'text' | 'template', body: string, send: () => Promise<string>) {
+  async _sendAndStore(actor: AuthUser, conv: { id: string; phone: string; organizationId: string; assignedToId: string | null }, kind: 'text' | 'template', body: string, send: () => Promise<string>, opts: { automated?: boolean } = {}) {
     const msg = await prisma.waMessage.create({
       data: { organizationId: conv.organizationId, conversationId: conv.id, direction: 'OUT', kind, body, status: 'queued', sentById: actor.id },
     });
     // A human reply always stops the AI for this chat, so AI and people never answer at the same time.
+    // An automation's template is not a human reply: it leaves the handler and owner as they are.
     await prisma.waConversation.update({
       where: { id: conv.id },
-      data: {
+      data: opts.automated ? { lastMessageAt: new Date(), lastMessage: preview(body) } : {
         handler: 'HUMAN', aiEnabled: false, lastMessageAt: new Date(), lastMessage: preview(body),
         ...(conv.assignedToId ? {} : { assignedToId: actor.id }),
       },
     });
-    if (!conv.assignedToId) {
+    if (!conv.assignedToId && !opts.automated) {
       await prisma.waAssignment.create({ data: { conversationId: conv.id, toUserId: actor.id, byUserId: actor.id, reason: 'Replied to an unassigned chat' } });
     }
     try {
@@ -295,11 +302,11 @@ export const inboxService = {
     return this._sendAndStore(actor, conv, 'text', text, () => cloudText(conv.phone, text));
   },
 
-  async sendTemplate(actor: AuthUser, id: string, input: { name: string; language: string; params: string[] }) {
+  async sendTemplate(actor: AuthUser, id: string, input: { name: string; language: string; params: string[] }, opts: { automated?: boolean } = {}) {
     const conv = await getAccessible(actor, id);
     if (conv.optedOut) throw new AppError(409, 'OPTED_OUT', 'This customer sent STOP. Templates cannot be sent until they send START.');
     const body = `[template: ${input.name}]` + (input.params.length ? ' ' + input.params.join(' | ') : '');
-    return this._sendAndStore(actor, conv, 'template', body, () => cloudTemplate(conv.phone, input.name, input.language, input.params));
+    return this._sendAndStore(actor, conv, 'template', body, () => cloudTemplate(conv.phone, input.name, input.language, input.params), opts);
   },
 
   async addNote(actor: AuthUser, id: string, text: string) {
@@ -340,6 +347,7 @@ export const inboxService = {
       }).catch(() => undefined);
     }
     await audit(actor, 'wa.assign', id, { from: conv.assignedToId, to: toUserId, reason });
+    if (toUserId) automationEmit({ organizationId: actor.organizationId, trigger: 'employee_reassignment', key: `chat:${id}:${Date.now()}`, leadId: conv.leadId, customerId: conv.customerId, conversationId: id, label: conv.name || '+' + conv.phone });
     return { ok: true };
   },
 

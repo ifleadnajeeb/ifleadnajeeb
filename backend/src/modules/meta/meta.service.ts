@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
+import { emit as automationEmit } from '../automation/automation.engine.js';
 
 interface MetaLeadField {
   name: string;
@@ -87,6 +88,7 @@ export const metaService = {
       },
     });
 
+    automationEmit({ organizationId, trigger: 'new_lead', key: lead.id, leadId: lead.id, label: lead.name });
     await prisma.activity.create({
       data: {
         organizationId,

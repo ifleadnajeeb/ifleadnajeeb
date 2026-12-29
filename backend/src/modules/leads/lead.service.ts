@@ -1,3 +1,4 @@
+import { emit as automationEmit } from '../automation/automation.engine.js';
 import { Prisma, LeadStatus } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { leadRepository } from './lead.repository.js';
@@ -190,6 +191,7 @@ export const leadService = {
       return lead;
     });
 
+    automationEmit({ organizationId: actor.organizationId, trigger: 'new_lead', key: created.id, leadId: created.id, label: created.name });
     const full = await leadRepository.findById(created.id);
     return toDTO(full);
   },
@@ -485,6 +487,7 @@ export const leadService = {
     });
 
     await autoConvertIfWon(req, id, existing.status, status);
+    automationEmit({ organizationId: req.user!.organizationId, trigger: 'lead_status_changed', key: `${id}:${status}:${updated.updatedAt.toISOString()}`, leadId: id, toStatus: status, label: updated.name });
 
     const full = await leadRepository.findById(updated.id);
     return toDTO(full);
@@ -519,6 +522,9 @@ export const leadService = {
       return lead;
     });
 
+    if (existing.assignedToId !== assignedToId && assignedToId) {
+      automationEmit({ organizationId: actor.organizationId, trigger: 'employee_reassignment', key: `lead:${id}:${updated.updatedAt.toISOString()}`, leadId: id, label: updated.name });
+    }
     const full = await leadRepository.findById(updated.id);
     return toDTO(full);
   },
@@ -544,7 +550,10 @@ export const leadService = {
       throw new ForbiddenError('Some leads are outside your scope');
     }
 
+    const before = await prisma.lead.findMany({ where: { id: { in: leadIds } }, select: { id: true, assignedToId: true, name: true } });
     const result = await leadRepository.bulkAssign(leadIds, assignedToId);
+    const stamp = Date.now();
+    for (const l of before) if (l.assignedToId !== assignedToId) automationEmit({ organizationId: actor.organizationId, trigger: 'employee_reassignment', key: `lead:${l.id}:bulk:${stamp}`, leadId: l.id, label: l.name });
     return { count: result.count };
   },
 
@@ -571,6 +580,7 @@ export const leadService = {
       throw new ForbiddenError('Some leads are outside your scope');
     }
 
+    const before = await prisma.lead.findMany({ where: { id: { in: leadIds } }, select: { id: true, status: true, name: true } });
     const result = await prisma.$transaction(async (tx) => {
       // Log activity per lead
       for (const id of leadIds) {
@@ -591,6 +601,8 @@ export const leadService = {
       });
     });
 
+    const stamp = Date.now();
+    for (const l of before) if (l.status !== status) automationEmit({ organizationId: actor.organizationId, trigger: 'lead_status_changed', key: `${l.id}:${status}:bulk:${stamp}`, leadId: l.id, toStatus: status, label: l.name });
     return { count: result.count };
   },
 

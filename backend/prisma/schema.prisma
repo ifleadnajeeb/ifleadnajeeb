@@ -791,3 +791,50 @@ model UserImportantDate {
   joinDate       String?
   updatedAt      DateTime @default(now()) @db.Timestamp(6)
 }
+
+// ─────────────────────────────────────────────
+// CRM Automation Engine. New tables only; rules act through the existing
+// lead, task, follow-up, notification and inbox services.
+// ─────────────────────────────────────────────
+model AutomationRule {
+  id             String    @id @default(cuid())
+  organizationId String
+  name           String
+  trigger        String // new_lead | new_whatsapp_enquiry | lead_status_changed | followup_due | appointment_created | customer_inactive | payment_received | employee_reassignment
+  triggerConfig  Json?
+  conditions     Json?
+  actions        Json
+  enabled        Boolean   @default(true)
+  createdById    String
+  updatedById    String
+  lastRunAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  runs AutomationRun[]
+
+  @@index([organizationId, trigger, enabled])
+}
+
+model AutomationRun {
+  id             String         @id @default(cuid())
+  organizationId String
+  ruleId         String
+  rule           AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  trigger        String
+  dedupeKey      String // one run per rule per event, so no action is ever done twice
+  leadId         String?
+  customerId     String?
+  label          String?
+  status         String // running | success | failed | skipped
+  steps          Json?
+  error          String?
+  attempts       Int            @default(1)
+  createdAt      DateTime       @default(now())
+  finishedAt     DateTime?
+
+  @@unique([ruleId, dedupeKey])
+  @@index([organizationId, createdAt])
+  @@index([ruleId, createdAt])
+  @@index([status])
+}

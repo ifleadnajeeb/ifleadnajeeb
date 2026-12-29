@@ -1,3 +1,4 @@
+import { emit as automationEmit } from '../automation/automation.engine.js';
 import { prisma } from '../../config/database.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import {
@@ -279,7 +280,7 @@ export const appointmentService = {
       approverId = targetUserId;
     }
 
-    return prisma.appointment.create({
+    const appointment = await prisma.appointment.create({
       data: {
         organizationId: actor.organizationId,
         title: input.title,
@@ -296,6 +297,8 @@ export const appointmentService = {
         status,
       },
     });
+    automationEmit({ organizationId: actor.organizationId, trigger: 'appointment_created', key: appointment.id, leadId: appointment.leadId, customerId: appointment.customerId, label: appointment.title });
+    return appointment;
   },
 
   async approve(req: AuthRequest, id: string) {

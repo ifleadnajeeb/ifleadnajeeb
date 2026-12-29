@@ -40,6 +40,7 @@ import chatbotRoutes from './modules/chatbot/chatbot.routes.js';
 import handoverRoutes from './modules/handover/handover.routes.js';
 import integrationsRoutes from './modules/integrations/integrations.routes.js';
 import publicRoutes from './modules/integrations/public.routes.js';
+import automationRoutes from './modules/automation/automation.routes.js';
 import monitoringRoutes from './modules/monitoring/monitoring.routes.js';
 
 export const app = express();
@@ -96,6 +97,7 @@ app.use('/api/chatbot', chatbotRoutes);
 app.use('/api/handover', handoverRoutes);
 app.use('/api/monitoring', monitoringRoutes);
 app.use('/api/integrations', integrationsRoutes);
+app.use('/api/automation', automationRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'NOT_FOUND', message: 'Route not found' });

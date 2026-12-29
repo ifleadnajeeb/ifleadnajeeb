@@ -1,3 +1,4 @@
+import { emit as automationEmit } from '../automation/automation.engine.js';
 // @ts-nocheck — TODO: fix types after first deploy
 import { prisma } from '../../config/database.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
@@ -227,6 +228,17 @@ export const customerService = {
       },
       include: { owner: { select: { id: true, name: true } } },
     });
+    // Automation triggers: a new payment step in Accounts, or a new account owner.
+    const before = new Set(existing.completedSteps ?? []);
+    for (const step of updated.completedSteps ?? []) {
+      const [name, amount] = step.split('|');
+      if (!before.has(step) && /payment/i.test(name ?? '') && Number(amount) > 0) {
+        automationEmit({ organizationId: existing.organizationId, trigger: 'payment_received', key: `step:${id}:${step}`, customerId: id, paymentStatus: 'paid', label: `${updated.name} · ₹${Number(amount).toLocaleString('en-IN')}` });
+      }
+    }
+    if (input.ownerId && input.ownerId !== existing.ownerId) {
+      automationEmit({ organizationId: existing.organizationId, trigger: 'employee_reassignment', key: `customer:${id}:${updated.updatedAt.toISOString()}`, customerId: id, label: updated.name });
+    }
     return toDTO(updated);
   },
 

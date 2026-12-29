@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Pencil, Trash2, X, Plug } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Plug, Workflow } from 'lucide-react';
+import AutomationPanel from '@/features/automation/AutomationPanel';
 import { useAuth } from '@/app/providers/auth-provider';
 import IntegrationsPanel from '@/features/integrations/IntegrationsPanel';
 import {
@@ -17,7 +18,11 @@ export default function ConfigPage() {
   const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN';
   const location = useLocation();
   const navigate = useNavigate();
-  const integrations = new URLSearchParams(location.search).get('tab') === 'integrations';
+  const tabParam = new URLSearchParams(location.search).get('tab');
+  const integrations = tabParam === 'integrations';
+  const automation = tabParam === 'automation';
+  const canAutomate = ['ADMIN', 'BDM'].includes(String(user?.role || '').toUpperCase());
+  const special = (integrations && isAdmin) || (automation && canAutomate);
   const [items, setItems] = useState<ConfigItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -112,9 +117,9 @@ export default function ConfigPage() {
           return (
             <button
               key={t.id}
-              onClick={() => { setActiveTab(t.id); if (integrations) navigate('/config', { replace: true }); }}
+              onClick={() => { setActiveTab(t.id); if (tabParam) navigate('/config', { replace: true }); }}
               className={`px-4 py-2 text-[13.5px] font-medium rounded-t-md border-b-2 transition-colors ${
-                on && !integrations
+                on && !special
                   ? 'bg-ink text-white border-ink'
                   : 'bg-transparent text-ink-muted border-transparent hover:text-ink'
               }`}
@@ -123,6 +128,16 @@ export default function ConfigPage() {
             </button>
           );
         })}
+        {canAutomate && (
+          <button
+            onClick={() => navigate('/config?tab=automation')}
+            className={`px-4 py-2 text-[13.5px] font-medium rounded-t-md border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+              automation ? 'bg-ink text-white border-ink' : 'bg-transparent text-ink-muted border-transparent hover:text-ink'
+            }`}
+          >
+            <Workflow className="w-3.5 h-3.5" /> Automation Rules
+          </button>
+        )}
         {isAdmin && (
           <button
             onClick={() => navigate('/config?tab=integrations')}
@@ -143,6 +158,15 @@ export default function ConfigPage() {
       <div className="space-y-5">
         {head}
         <IntegrationsPanel />
+      </div>
+    );
+  }
+
+  if (automation && canAutomate) {
+    return (
+      <div className="space-y-5">
+        {head}
+        <AutomationPanel />
       </div>
     );
   }

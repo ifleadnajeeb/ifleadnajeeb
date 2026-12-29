@@ -1,3 +1,4 @@
+import { emit as automationEmit } from '../automation/automation.engine.js';
 import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import type { AuthUser } from '../../middleware/auth.middleware.js';
@@ -296,6 +297,7 @@ export const integrationsService = {
         },
       });
       leadId = lead.id;
+      automationEmit({ organizationId: org.id, trigger: 'new_lead', key: lead.id, leadId: lead.id, label: lead.name });
     }
     await prisma.activity.create({
       data: { organizationId: org.id, type: 'website.enquiry', title: duplicate ? 'New website enquiry (existing lead)' : 'Lead captured from website form', body: detail, metadata: metadata as any, userId: ownerId ?? adminId, leadId },
@@ -382,6 +384,7 @@ export const integrationsService = {
         userId: customer.ownerId ?? adminIds[0], customerId: customer.id,
       },
     });
+    automationEmit({ organizationId: org.id, trigger: 'payment_received', key: `razorpay:${payment.id}`, customerId: customer.id, paymentStatus: 'paid', label: `${customer.name} · ${amount}` });
     await notify(org.id, [customer.ownerId, ...adminIds], 'razorpay_payment', `Payment received: ${amount}`, `${customer.name} · Razorpay ${payment.id}`, { customerId: customer.id });
     await logEvent('razorpay', 'Payment received', true, { summary: `${amount} · ${customer.name}`, customerId: customer.id, paymentId: payment.id }, ref);
     return { ok: true, matched: true };
