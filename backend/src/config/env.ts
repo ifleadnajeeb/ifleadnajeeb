@@ -28,6 +28,10 @@ const EnvSchema = z.object({
   META_VERIFY_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_ID: z.string().optional(),
   WHATSAPP_TOKEN: z.string().optional(),
+  WHATSAPP_BUSINESS_ACCOUNT_ID: z.string().optional(),
+  WHATSAPP_API_VERSION: z.string().default('v21.0'),
+  // Only for local testing against a mock server; leave unset in production.
+  WHATSAPP_API_BASE: z.string().default('https://graph.facebook.com'),
   AWS_REGION: z.string().optional(),
   AWS_ACCESS_KEY_ID: z.string().optional(),
   AWS_SECRET_ACCESS_KEY: z.string().optional(),

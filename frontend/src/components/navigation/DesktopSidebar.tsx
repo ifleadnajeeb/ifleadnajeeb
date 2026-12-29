@@ -46,6 +46,7 @@ const NAV: NavItem[] = [
   { label: 'Daily Reports', href: '/daily-reports',icon: FileText,        permission: 'reports:read' },
   { label: 'Configuration', href: '/config',       icon: Settings,        permission: 'settings:read' },
   { label: 'AI Assistant',  href: '/ai',           icon: Sparkles,        permission: 'ai:read' },
+  { label: 'AI & WhatsApp Inbox', href: '/inbox',  icon: MessageCircle,   permission: 'leads:read' },
   { label: 'Voice AI',      href: '/voice',        icon: Mic,             permission: 'ai:read' },
   { label: 'Integrations',  href: '/integrations', icon: Plug,            permission: 'integrations:read' },
   { label: 'WhatsApp',      href: '/whatsapp',     icon: MessageCircle,   permission: 'integrations:read' },
@@ -84,6 +85,7 @@ export function DesktopSidebar() {
           const canRenewals = ['ADMIN', 'CEO', 'BDM', 'GM', 'WEB_DEVELOPER', 'SOFTWARE_DEVELOPER'].includes(role);
           return NAV.filter((item) => {
             if (item.label === 'Renewal Check') return canRenewals;
+            if (item.label === 'AI & WhatsApp Inbox') return ['ADMIN', 'BDM', 'CEO', 'SALES_HEAD', 'BDE'].includes(role);
             if (isDevRole) {
               const allowed = ['Dashboard', 'Tasks', 'Calendar'];
               return allowed.includes(item.label);
@@ -98,7 +100,9 @@ export function DesktopSidebar() {
 
             const allowed = can(item.permission);
             const RENAMED: Record<string, string> = { Customers: 'Accounts', Reports: 'Sale Report' };
-            const displayLabel = (isOpsRole && item.label === 'Tasks') ? 'Works' : (RENAMED[item.label] ?? item.label);
+            const displayLabel = (isOpsRole && item.label === 'Tasks') ? 'Works'
+              : (item.label === 'AI & WhatsApp Inbox' && ['SALES_HEAD', 'BDE'].includes(role)) ? 'WhatsApp Inbox'
+              : (RENAMED[item.label] ?? item.label);
             const DisplayIcon = (isOpsRole && item.label === 'Tasks') ? Briefcase : item.icon;
 
             return (

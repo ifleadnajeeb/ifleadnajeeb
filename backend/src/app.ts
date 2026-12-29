@@ -34,12 +34,14 @@ import configRoutes from './modules/config/config.routes.js';
 import targetRoutes from './modules/targets/target.routes.js';
 import renewalRoutes from './modules/renewals/renewal.routes.js';
 import extraWorkRoutes from './modules/extra-work/extra-work.routes.js';
+import inboxRoutes from './modules/inbox/inbox.routes.js';
 
 export const app = express();
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: env.APP_URL, credentials: true }));
-app.use(express.json({ limit: '2mb' }));
+// Keep the raw body so Meta webhook signatures can be checked.
+app.use(express.json({ limit: '2mb', verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
@@ -80,6 +82,7 @@ app.use('/api/config', configRoutes);
 app.use('/api/targets', targetRoutes);
 app.use('/api/renewals', renewalRoutes);
 app.use('/api/extra-work', extraWorkRoutes);
+app.use('/api/inbox', inboxRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'NOT_FOUND', message: 'Route not found' });

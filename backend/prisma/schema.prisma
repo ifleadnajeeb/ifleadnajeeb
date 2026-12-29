@@ -711,3 +711,83 @@ model Payment {
   @@index([organizationId])
   @@index([customerId])
 }
+
+// ─────────────────────────────────────────────
+// AI & WhatsApp Inbox (official Meta WhatsApp Cloud API)
+// New tables only. Links to existing records by id (leadId, customerId, user ids),
+// so no existing table is changed.
+// ─────────────────────────────────────────────
+model WaConversation {
+  id              String    @id @default(cuid())
+  organizationId  String
+  phone           String // customer's WhatsApp number, digits only with country code (e.g. 919876543210)
+  name            String?
+  leadId          String?
+  customerId      String?
+  assignedToId    String?
+  status          String    @default("OPEN") // OPEN | PENDING | CLOSED
+  handler         String    @default("HUMAN") // AI | HUMAN (only one replies at a time)
+  aiEnabled       Boolean   @default(false)
+  serviceInterest String?
+  requirements    Json?
+  optedOut        Boolean   @default(false)
+  optedOutAt      DateTime?
+  lastInboundAt   DateTime?
+  lastMessageAt   DateTime?
+  lastMessage     String?
+  unreadCount     Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  messages    WaMessage[]
+  assignments WaAssignment[]
+
+  @@unique([organizationId, phone])
+  @@index([organizationId, lastMessageAt])
+  @@index([assignedToId])
+  @@index([leadId])
+}
+
+model WaMessage {
+  id             String         @id @default(cuid())
+  organizationId String
+  conversationId String
+  conversation   WaConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  direction      String // IN | OUT | NOTE
+  kind           String         @default("text") // text | template | note | system | media
+  body           String
+  waMessageId    String?        @unique // Meta's message id; unique so a repeated webhook is stored once
+  status         String         @default("received") // received | queued | sent | delivered | read | failed | note
+  error          String?
+  sentById       String?
+  byAi           Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([conversationId, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+model WaAssignment {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   WaConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  fromUserId     String?
+  toUserId       String?
+  byUserId       String?
+  reason         String?
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+// Birthdays & joining dates. The table is created with raw SQL in
+// modules/people/important-dates.routes.ts; it is declared here so `prisma db push`
+// keeps it instead of dropping it.
+model UserImportantDate {
+  userId         String   @id
+  organizationId String
+  birthDate      String?
+  joinDate       String?
+  updatedAt      DateTime @default(now()) @db.Timestamp(6)
+}
