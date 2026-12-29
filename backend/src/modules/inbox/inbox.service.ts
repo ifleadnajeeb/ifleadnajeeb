@@ -48,7 +48,7 @@ async function userNames(ids: (string | null | undefined)[]) {
 }
 
 /** Find the existing lead or customer for this number so we never create a duplicate record. */
-async function findCrmRecord(organizationId: string, phone: string) {
+export async function findCrmRecord(organizationId: string, phone: string) {
   const key = phoneKey(phone);
   const tail = key.slice(-4);
   const [leads, customers] = await Promise.all([

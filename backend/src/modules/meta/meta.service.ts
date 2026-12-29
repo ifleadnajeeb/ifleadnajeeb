@@ -50,7 +50,7 @@ export const metaService = {
     return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
   },
 
-  async receiveLead(organizationId: string, payload: MetaLeadPayload, source: 'facebook' | 'instagram' = 'facebook') {
+  async receiveLead(organizationId: string, payload: MetaLeadPayload, source: 'facebook' | 'instagram' = 'facebook', ownerId: string | null = null) {
     const fields = extractFields(payload);
     if (!fields.name) throw new Error('Lead has no name');
 
@@ -82,7 +82,7 @@ export const metaService = {
         source,
         status: 'NEW',
         priority: 'MEDIUM',
-        assignedToId: admin.id,
+        assignedToId: ownerId ?? admin.id,
         createdById: admin.id,
       },
     });

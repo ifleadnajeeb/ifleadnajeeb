@@ -38,11 +38,15 @@ import extraWorkRoutes from './modules/extra-work/extra-work.routes.js';
 import inboxRoutes from './modules/inbox/inbox.routes.js';
 import chatbotRoutes from './modules/chatbot/chatbot.routes.js';
 import handoverRoutes from './modules/handover/handover.routes.js';
+import integrationsRoutes from './modules/integrations/integrations.routes.js';
+import publicRoutes from './modules/integrations/public.routes.js';
 import monitoringRoutes from './modules/monitoring/monitoring.routes.js';
 
 export const app = express();
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+// Public website enquiry form: any website may post (key-checked, rate-limited). Mounted before the app's CORS.
+app.use('/api/public', cors({ origin: true, credentials: false }), express.json({ limit: '20kb' }), express.urlencoded({ extended: false, limit: '20kb' }), publicRoutes);
 app.use(cors({ origin: env.APP_URL, credentials: true }));
 // Keep the raw body so Meta webhook signatures can be checked.
 app.use(express.json({ limit: '2mb', verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
@@ -91,6 +95,7 @@ app.use('/api/inbox', inboxRoutes);
 app.use('/api/chatbot', chatbotRoutes);
 app.use('/api/handover', handoverRoutes);
 app.use('/api/monitoring', monitoringRoutes);
+app.use('/api/integrations', integrationsRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'NOT_FOUND', message: 'Route not found' });

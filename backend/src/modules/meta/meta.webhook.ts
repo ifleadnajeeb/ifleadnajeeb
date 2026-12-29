@@ -4,6 +4,7 @@ import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { verifyMetaSignature } from '../inbox/inbox.logic.js';
 import { inboxService } from '../inbox/inbox.service.js';
+import { integrationsService } from '../integrations/integrations.service.js';
 
 export async function verifyWebhook(req: Request, res: Response) {
   try {
@@ -59,6 +60,8 @@ export async function receiveWebhook(req: Request, res: Response) {
         const value = change.value;
         if (!value) continue;
         try {
+          // Real Lead Ads events carry only a leadgen_id: the answers are fetched from the Graph API.
+          if (await integrationsService.leadgen(org.id, value, source)) continue;
           const result = await metaService.receiveLead(org.id, value, source);
           console.log('[meta] Lead processed:', result);
         } catch (err) {

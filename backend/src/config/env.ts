@@ -36,6 +36,13 @@ const EnvSchema = z.object({
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
   // Only for local testing against a mock server; leave unset in production.
   WHATSAPP_API_BASE: z.string().default('https://graph.facebook.com'),
+  META_PAGE_ACCESS_TOKEN: z.string().optional(),
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  RAZORPAY_API_BASE: z.string().default('https://api.razorpay.com'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
   AWS_REGION: z.string().optional(),
   AWS_ACCESS_KEY_ID: z.string().optional(),
   AWS_SECRET_ACCESS_KEY: z.string().optional(),

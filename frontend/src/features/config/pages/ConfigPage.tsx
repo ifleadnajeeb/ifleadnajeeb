@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Plus, Pencil, Trash2, X, Plug } from 'lucide-react';
+import { useAuth } from '@/app/providers/auth-provider';
+import IntegrationsPanel from '@/features/integrations/IntegrationsPanel';
 import {
   configService,
   CONFIG_TABS,
@@ -10,6 +13,11 @@ import {
 
 export default function ConfigPage() {
   const [activeTab, setActiveTab] = useState<ConfigType>('lead_category');
+  const { user } = useAuth();
+  const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN';
+  const location = useLocation();
+  const navigate = useNavigate();
+  const integrations = new URLSearchParams(location.search).get('tab') === 'integrations';
   const [items, setItems] = useState<ConfigItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -89,8 +97,8 @@ export default function ConfigPage() {
     }
   };
 
-  return (
-    <div className="space-y-5">
+  const head = (
+    <>
       <div>
         <h1 className="text-2xl font-bold text-ink uppercase tracking-wide">
           Configuration
@@ -104,9 +112,9 @@ export default function ConfigPage() {
           return (
             <button
               key={t.id}
-              onClick={() => setActiveTab(t.id)}
+              onClick={() => { setActiveTab(t.id); if (integrations) navigate('/config', { replace: true }); }}
               className={`px-4 py-2 text-[13.5px] font-medium rounded-t-md border-b-2 transition-colors ${
-                on
+                on && !integrations
                   ? 'bg-ink text-white border-ink'
                   : 'bg-transparent text-ink-muted border-transparent hover:text-ink'
               }`}
@@ -115,7 +123,33 @@ export default function ConfigPage() {
             </button>
           );
         })}
+        {isAdmin && (
+          <button
+            onClick={() => navigate('/config?tab=integrations')}
+            className={`px-4 py-2 text-[13.5px] font-medium rounded-t-md border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+              integrations ? 'bg-ink text-white border-ink' : 'bg-transparent text-ink-muted border-transparent hover:text-ink'
+            }`}
+          >
+            <Plug className="w-3.5 h-3.5" /> Integrations
+          </button>
+        )}
       </div>
+
+    </>
+  );
+
+  if (integrations && isAdmin) {
+    return (
+      <div className="space-y-5">
+        {head}
+        <IntegrationsPanel />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {head}
 
       {/* Content card */}
       <div className="bg-white border border-ink-border rounded-xl overflow-hidden">

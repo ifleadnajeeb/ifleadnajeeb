@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
@@ -52,7 +52,7 @@ const NAV: NavItem[] = [
   { label: 'AI Chatbot Settings', href: '/chatbot-settings', icon: Bot,  permission: 'settings:read' },
   { label: 'AI Monitoring', href: '/ai-monitoring', icon: ChartNoAxesCombined, permission: 'settings:read' },
   { label: 'Voice AI',      href: '/voice',        icon: Mic,             permission: 'ai:read' },
-  { label: 'Integrations',  href: '/integrations', icon: Plug,            permission: 'integrations:read' },
+  { label: 'Integrations',  href: '/config?tab=integrations', icon: Plug,  permission: 'settings:read' },
   { label: 'WhatsApp',      href: '/whatsapp',     icon: MessageCircle,   permission: 'integrations:read' },
   { label: 'Users',            href: '/users',            icon: Users,        permission: 'users:read' },
   { label: 'Roles',         href: '/roles',        icon: Shield,          permission: 'roles:read' },
@@ -61,6 +61,7 @@ const NAV: NavItem[] = [
 ];
 
 export function DesktopSidebar() {
+  const onIntegrations = useLocation().search.includes('tab=integrations');
   const { can, user } = useAuth();
 
   const handleReset = () => {
@@ -92,6 +93,7 @@ export function DesktopSidebar() {
             if (item.label === 'AI & WhatsApp Inbox') return ['ADMIN', 'BDM', 'CEO', 'SALES_HEAD', 'BDE'].includes(role);
             if (item.label === 'AI Chatbot Settings') return ['ADMIN', 'BDM', 'CEO'].includes(role);
             if (item.label === 'AI Monitoring') return ['ADMIN', 'BDM'].includes(role);
+            if (item.label === 'Integrations') return role === 'ADMIN';
             if (isDevRole) {
               const allowed = ['Dashboard', 'Tasks', 'Calendar'];
               return allowed.includes(item.label);
@@ -119,7 +121,7 @@ export function DesktopSidebar() {
                   cn(
                     'flex items-center gap-2.5 px-3 py-2.5 rounded-md text-[14px] text-ink',
                     'hover:bg-brand-light transition-colors',
-                    isActive && 'bg-brand text-white hover:bg-brand-hover'
+                    isActive && (item.href.startsWith('/config') ? item.href.includes('tab=integrations') === onIntegrations : true) && 'bg-brand text-white hover:bg-brand-hover'
                   )
                 }
               >

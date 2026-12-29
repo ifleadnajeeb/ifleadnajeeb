@@ -1,4 +1,5 @@
 import { env } from '../../config/env.js';
+import { getSettings, isEnabledCached } from '../integrations/integrations.store.js';
 
 /**
  * Official Meta WhatsApp Cloud API client. The token is read only here on the server and never
@@ -11,7 +12,8 @@ export function whatsappConfigured(): boolean {
 
 export function whatsappStatus() {
   return {
-    connected: whatsappConfigured(),
+    connected: whatsappConfigured() && isEnabledCached('whatsapp'),
+    disconnected: !isEnabledCached('whatsapp'),
     phoneNumberIdSet: Boolean(env.WHATSAPP_PHONE_ID),
     tokenSet: Boolean(env.WHATSAPP_TOKEN),
     appSecretSet: Boolean(env.META_APP_SECRET),
@@ -27,6 +29,9 @@ export class WhatsAppSendError extends Error {
 async function post(payload: Record<string, unknown>): Promise<string> {
   if (!whatsappConfigured()) {
     throw new WhatsAppSendError('WhatsApp is not connected. Add WHATSAPP_TOKEN and WHATSAPP_PHONE_ID on the server.', 'NOT_CONNECTED');
+  }
+  if (!(await getSettings('whatsapp')).enabled) {
+    throw new WhatsAppSendError('WhatsApp is disconnected in Configuration → Integrations.', 'DISCONNECTED');
   }
   const url = `${env.WHATSAPP_API_BASE.replace(/\/$/, '')}/${env.WHATSAPP_API_VERSION}/${env.WHATSAPP_PHONE_ID}/messages`;
   let res: Response;
