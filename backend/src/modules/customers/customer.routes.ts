@@ -8,6 +8,7 @@ import {
   UpdateCustomerSchema,
   ListCustomersQuerySchema,
   ConvertLeadSchema,
+  AddBusinessSchema,
 } from './customer.schema.js';
 import { customerController } from './customer.controller.js';
 
@@ -35,6 +36,11 @@ router.delete('/:id', requirePermission('customers:delete'),
   customerController.remove);
 
 // Convert lead → customer
+router.post('/:id/businesses', requirePermission('customers:create'),
+  validate(AddBusinessSchema),
+  audit('customer.add_business', 'Customer'),
+  customerController.addBusiness);
+
 router.post('/convert-lead/:leadId', requirePermission('customers:create'),
   validate(ConvertLeadSchema),
   audit('customer.convert_lead', 'Customer'),

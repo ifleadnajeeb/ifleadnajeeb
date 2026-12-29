@@ -318,6 +318,9 @@ model Customer {
   ownerId String?
   owner   User?   @relation("CustomerOwner", fields: [ownerId], references: [id])
 
+  // Accounts of the same client (one per business). Null = a client with one business.
+  groupId String?
+
   leads        Lead[]
   projects     Project[]
   documents    Document[]
@@ -330,6 +333,7 @@ model Customer {
 
   @@index([organizationId])
   @@index([ownerId])
+  @@index([groupId])
 }
 
 model Followup {

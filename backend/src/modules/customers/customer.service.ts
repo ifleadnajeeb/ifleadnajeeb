@@ -5,6 +5,7 @@ import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { awardXpOnce } from '../missions/missions.service.js';
 import type {
+  AddBusinessInput,
   CreateCustomerInput,
   UpdateCustomerInput,
   ConvertLeadInput,
@@ -62,6 +63,7 @@ function toDTO(c: any) {
     address: c.address,
     notes: c.notes,
     tags: c.tags ?? [],
+    groupId: c.groupId ?? null,
     owner: c.owner ? { id: c.owner.id, name: c.owner.name } : null,
     leadCount: c._count?.leads ?? undefined,
     projectCount: c._count?.projects ?? undefined,
@@ -138,7 +140,18 @@ export const customerService = {
     });
     if (!c) throw new NotFoundError('Customer not found in your scope');
 
+    // the client's other businesses (each is its own account)
+    const businesses = c.groupId
+      ? await prisma.customer.findMany({
+          where: { groupId: c.groupId, ...scope, ...NOT_DELETED },
+          select: { id: true, businessType: true, serviceType: true, completedSteps: true, createdAt: true, owner: { select: { id: true, name: true } } },
+          orderBy: { createdAt: 'asc' },
+        })
+      : [];
+
     return {
+      groupId: c.groupId ?? null,
+      businesses,
       id: c.id,
       name: c.name,
       email: c.email,
@@ -207,6 +220,45 @@ export const customerService = {
     return toDTO(created);
   },
 
+  /**
+   * Add another business for the same client. It becomes its own account (own contract value,
+   * workflow and payments) linked to the client, so every report shows it on its own line.
+   */
+  async addBusiness(req: AuthRequest, id: string, input: AddBusinessInput) {
+    const actor = req.user!;
+    const scope = await scopeFor(req);
+    const base = await prisma.customer.findFirst({ where: { id, ...scope, ...NOT_DELETED } });
+    if (!base) throw new NotFoundError('Customer not found in your scope');
+    const groupId = base.groupId ?? base.id;
+
+    const created = await prisma.$transaction(async (tx) => {
+      if (!base.groupId) await tx.customer.update({ where: { id: base.id }, data: { groupId } });
+      const c = await tx.customer.create({
+        data: {
+          organizationId: base.organizationId,
+          groupId,
+          name: base.name, email: base.email, phone: base.phone, company: base.company, address: base.address,
+          ownerId: base.ownerId ?? actor.id,
+          businessType: input.businessType,
+          serviceType: input.serviceType || null,
+          completedSteps: (input.completedSteps ?? []).filter((x) => x !== DELETED_MARK),
+        },
+        include: { owner: { select: { id: true, name: true } } },
+      });
+      for (const cid of [base.id, c.id]) {
+        await tx.activity.create({
+          data: {
+            organizationId: actor.organizationId, type: 'customer.business_added', userId: actor.id, customerId: cid,
+            title: `Business added for "${base.name}": ${input.businessType.replace(/_/g, ' ').toLowerCase()}`,
+            metadata: { groupId, newAccountId: c.id, fromAccountId: base.id },
+          },
+        });
+      }
+      return c;
+    });
+    return toDTO(created);
+  },
+
   async update(req: AuthRequest, id: string, input: UpdateCustomerInput) {
     const scope = await scopeFor(req);
     const existing = await prisma.customer.findFirst({ where: { id, ...scope, ...NOT_DELETED } });
@@ -228,6 +280,18 @@ export const customerService = {
       },
       include: { owner: { select: { id: true, name: true } } },
     });
+    // The client's contact details are shared by all of their businesses: keep them the same.
+    if (existing.groupId) {
+      const shared: any = {};
+      if (input.name !== undefined) shared.name = input.name;
+      if (input.email !== undefined) shared.email = input.email === '' ? null : input.email;
+      if (input.phone !== undefined) shared.phone = input.phone === '' ? null : input.phone;
+      if (input.company !== undefined) shared.company = input.company;
+      if (input.address !== undefined) shared.address = input.address;
+      if (Object.keys(shared).length) {
+        await prisma.customer.updateMany({ where: { groupId: existing.groupId, id: { not: id }, ...NOT_DELETED }, data: shared });
+      }
+    }
     // Automation triggers: a new payment step in Accounts, or a new account owner.
     const before = new Set(existing.completedSteps ?? []);
     for (const step of updated.completedSteps ?? []) {

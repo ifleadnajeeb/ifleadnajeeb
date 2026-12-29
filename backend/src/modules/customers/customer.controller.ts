@@ -10,6 +10,9 @@ export const customerController = {
   async getById(req: AuthRequest, res: Response) {
     res.json({ data: await customerService.getById(req, req.params.id) });
   },
+  async addBusiness(req: AuthRequest, res: Response) {
+    res.status(201).json({ data: await customerService.addBusiness(req, req.params.id, req.body) });
+  },
   async create(req: AuthRequest, res: Response) {
     res.status(201).json({ data: await customerService.create(req, req.body) });
   },

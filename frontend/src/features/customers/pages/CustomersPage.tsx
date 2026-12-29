@@ -669,7 +669,7 @@ export default function CustomersPage() {
       )}
 
       {createOpen && <CreateCustomerModal onClose={() => setCreateOpen(false)} onSuccess={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ['customers'] }); }} />}
-      {selected && <CustomerDrawer customerId={selected} onClose={() => setSelected(null)} onDelete={canDelete ? (id, name) => setConfirmDel({ ids: [id], names: [name] }) : undefined} />}
+      {selected && <CustomerDrawer customerId={selected} onOpen={setSelected} onClose={() => setSelected(null)} onDelete={canDelete ? (id, name) => setConfirmDel({ ids: [id], names: [name] }) : undefined} />}
       {confirmDel && (
         <ConfirmDeleteModal
           ids={confirmDel.ids}
@@ -1169,32 +1169,68 @@ function AdminReports({ onOpenCustomer, onManageTargets, expensesOnly }: { onOpe
   );
 }
 
-function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [email, setEmail] = useState(''); const [company, setCompany] = useState('');
-  const [businessType, setBusinessType] = useState<BusinessType>('BUSINESS_SOLUTION'); const [services, setServices] = useState<string[]>([]);
+/** The client's businesses: each is its own account with its own contract value and payments. */
+function BusinessesCard({ c, currentId, wf, onOpen, onAdd }: { c: any; currentId: string; wf: any; onOpen?: (id: string) => void; onAdd: () => void }) {
+  const list: any[] = c?.businesses?.length ? c.businesses : [{ id: currentId, businessType: c?.businessType, serviceType: c?.serviceType, completedSteps: c?.completedSteps }];
+  const rows = list.map((b) => {
+    const w = b.id === currentId ? wf : parseWorkflowData(b.completedSteps || [], typeOf(b), b.serviceType);
+    return { ...b, value: w.totalValue, paid: w.totalPaid, pending: w.pending };
+  });
+  const sum = (k: 'value' | 'paid' | 'pending') => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  return (
+    <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '20ms' }}>
+      <div className="flex justify-between items-center mb-3">
+        <h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><Briefcase className="w-4 h-4 text-brand" /> Businesses <span className="text-[12px] font-normal text-ink-muted">({rows.length})</span></h3>
+        <button onClick={onAdd} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium"><Plus className="w-3.5 h-3.5" /> Add business</button>
+      </div>
+      <div className="space-y-2">
+        {rows.map((r) => {
+          const here = r.id === currentId;
+          return (
+            <button key={r.id} disabled={here || !onOpen} onClick={() => onOpen?.(r.id)}
+              className={cn('w-full text-left border rounded-lg px-3 py-2.5 transition-colors', here ? 'border-brand bg-brand-light/40 cursor-default' : 'border-ink-border hover:border-brand')}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={cn('text-[11.5px] font-medium px-2 py-0.5 rounded-full border', TYPE_BADGE[typeOf(r)])}>{TYPE_LABEL[typeOf(r)]}</span>
+                {here ? <span className="text-[11px] text-brand font-medium">Viewing</span> : <span className="text-[11px] text-ink-muted">Open →</span>}
+                <span className="ml-auto text-[13px] font-semibold text-ink">{r.value > 0 ? inr(r.value) : <span className="text-ink-muted font-normal">No contract value</span>}</span>
+              </div>
+              {r.serviceType && <div className="text-[12px] text-ink-muted mt-1 truncate">{r.serviceType}</div>}
+              {r.value > 0 && <div className="text-[12px] mt-0.5"><span className="text-green-700">Paid {inr(r.paid)}</span><span className="text-ink-muted"> · </span><span className="text-red-600">Pending {inr(r.pending)}</span></div>}
+            </button>
+          );
+        })}
+      </div>
+      {rows.length > 1 && (
+        <div className="mt-3 pt-3 border-t border-ink-border flex justify-between text-[12.5px]">
+          <span className="text-ink-muted">All businesses</span>
+          <span><b className="text-ink">{inr(sum('value'))}</b> <span className="text-green-700">· Paid {inr(sum('paid'))}</span> <span className="text-red-600">· Pending {inr(sum('pending'))}</span></span>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AddBusinessModal({ c, onClose, onCreated }: { c: any; onClose: () => void; onCreated: (id: string) => void }) {
+  const [businessType, setBusinessType] = useState<BusinessType>(() => BUSINESS_TYPES.find((t) => t !== typeOf(c)) ?? 'BUSINESS_SOLUTION');
+  const [services, setServices] = useState<string[]>([]);
   const [contractValue, setContractValue] = useState(''); const [startDate, setStartDate] = useState(''); const [endDate, setEndDate] = useState('');
   const [submitting, setSubmitting] = useState(false); const [error, setError] = useState('');
-
   const submit = async () => {
-    setError(''); if (name.trim().length < 2) { setError('Name must be at least 2 characters'); return; }
+    setError('');
     const value = Number(contractValue); if (contractValue && (!value || value < 0)) { setError('Contract value must be a positive number'); return; }
     if (startDate && endDate && endDate < startDate) { setError('Work end date cannot be before the start date'); return; }
     setSubmitting(true);
     try {
-      await customersService.create({ name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, company: company.trim() || undefined, businessType, serviceType: services.length ? joinServices(services) : undefined, completedSteps: [...(value > 0 ? [`${TOTAL_KEY}${value}`] : []), ...(startDate ? [`${START_KEY}${startDate}`] : []), ...(endDate ? [`${END_KEY}${endDate}`] : [])] } as any);
-      onSuccess();
-    } catch (e: any) { setError(e?.response?.data?.message || 'Failed to create customer'); } finally { setSubmitting(false); }
+      const created = await customersService.addBusiness(c.id, { businessType, serviceType: services.length ? joinServices(services) : undefined, completedSteps: [...(value > 0 ? [`${TOTAL_KEY}${value}`] : []), ...(startDate ? [`${START_KEY}${startDate}`] : []), ...(endDate ? [`${END_KEY}${endDate}`] : [])] });
+      onCreated(created.id);
+    } catch (e: any) { setError(e?.response?.data?.message || 'Could not add the business'); } finally { setSubmitting(false); }
   };
   const input = 'w-full h-10 px-3 border border-ink-border rounded-md text-[14px] focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all';
-
   return (
-    <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4 cp-fade" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl max-w-[520px] w-full cp-zoom-in" onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-3.5 border-b border-ink-border flex items-center justify-between"><h2 className="text-[16px] font-semibold text-ink">New Customer</h2><button onClick={onClose} className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light"><X className="w-4 h-4 mx-auto" /></button></div>
+    <div className="fixed inset-0 bg-black/40 z-[70] flex items-center justify-center p-4 cp-fade" onClick={onClose}>
+      <div role="dialog" aria-label="Add business" className="bg-white rounded-2xl shadow-2xl max-w-[520px] w-full cp-zoom-in" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-3.5 border-b border-ink-border flex items-center justify-between"><div><h2 className="text-[16px] font-semibold text-ink">Add business</h2><p className="text-[12px] text-ink-muted">For {c.name}{c.phone ? ` · ${c.phone}` : ''}. It gets its own contract value, workflow and payments.</p></div><button onClick={onClose} className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light"><X className="w-4 h-4 mx-auto" /></button></div>
         <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
-          <div><label className="block text-[13px] text-ink-muted mb-1.5">Name *</label><input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={input} /></div>
-          <div className="grid grid-cols-2 gap-3"><div><label className="block text-[13px] text-ink-muted mb-1.5">Phone</label><input value={phone} onChange={(e) => setPhone(e.target.value)} className={input} /></div><div><label className="block text-[13px] text-ink-muted mb-1.5">Email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></div></div>
-          <div><label className="block text-[13px] text-ink-muted mb-1.5">Company</label><input value={company} onChange={(e) => setCompany(e.target.value)} className={input} /></div>
           <div className="grid grid-cols-2 gap-3">
             <div><label className="block text-[13px] text-ink-muted mb-1.5">Business Type</label><select value={businessType} onChange={(e) => { setBusinessType(e.target.value as BusinessType); setServices([]); }} className={cn(input, 'bg-white')}>{BUSINESS_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</select></div>
             <div><label className="block text-[13px] text-ink-muted mb-1.5">Contract Value (₹)</label><input type="number" min={0} value={contractValue} onChange={(e) => setContractValue(e.target.value)} placeholder="Optional" className={input} /></div>
@@ -1208,14 +1244,100 @@ function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSu
           )}
           {error && <div className="text-[13px] text-danger bg-red-50 border border-red-200 rounded-md px-3 py-2 cp-shake">{error}</div>}
         </div>
-        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border"><button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button><button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Creating…' : 'Create'}</button></div>
+        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border"><button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button><button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Adding…' : 'Add business'}</button></div>
       </div>
     </div>
   );
 }
 
-function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string; onClose: () => void; onDelete?: (id: string, name: string) => void }) {
+type BizDraft = { key: number; type: BusinessType; services: string[]; value: string; start: string; end: string };
+const bizSteps = (b: BizDraft) => {
+  const v = Number(b.value);
+  return [...(v > 0 ? [`${TOTAL_KEY}${v}`] : []), ...(b.start ? [`${START_KEY}${b.start}`] : []), ...(b.end ? [`${END_KEY}${b.end}`] : [])];
+};
+
+function CreateCustomerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [email, setEmail] = useState(''); const [company, setCompany] = useState('');
+  const nextKey = useRef(1);
+  const newBiz = (type: BusinessType): BizDraft => ({ key: nextKey.current++, type, services: [], value: '', start: '', end: '' });
+  const [biz, setBiz] = useState<BizDraft[]>(() => [newBiz('BUSINESS_SOLUTION')]);
+  const [submitting, setSubmitting] = useState(false); const [error, setError] = useState('');
+  const setB = (k: number, patch: Partial<BizDraft>) => setBiz((list) => list.map((b) => (b.key === k ? { ...b, ...patch } : b)));
+  const addBiz = () => setBiz((list) => [...list, newBiz(BUSINESS_TYPES.find((t) => !list.some((b) => b.type === t)) ?? 'BUSINESS_SOLUTION')]);
+  const total = biz.reduce((a, b) => a + (Number(b.value) > 0 ? Number(b.value) : 0), 0);
+
+  const submit = async () => {
+    setError(''); if (name.trim().length < 2) { setError('Name must be at least 2 characters'); return; }
+    for (const [n, b] of biz.entries()) {
+      const label = biz.length > 1 ? `Business ${n + 1} (${TYPE_LABEL[b.type]}): ` : '';
+      const value = Number(b.value); if (b.value && (!value || value < 0)) { setError(`${label}contract value must be a positive number`); return; }
+      if (b.start && b.end && b.end < b.start) { setError(`${label}work end date cannot be before the start date`); return; }
+    }
+    setSubmitting(true);
+    const [first, ...rest] = biz;
+    let created: any;
+    try {
+      created = await customersService.create({ name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, company: company.trim() || undefined, businessType: first.type, serviceType: first.services.length ? joinServices(first.services) : undefined, completedSteps: bizSteps(first) } as any);
+    } catch (e: any) { setError(e?.response?.data?.message || 'Failed to create customer'); setSubmitting(false); return; }
+    // the other businesses become linked accounts of the same client
+    const failed: string[] = [];
+    for (const b of rest) {
+      try { await customersService.addBusiness(created.id, { businessType: b.type, serviceType: b.services.length ? joinServices(b.services) : undefined, completedSteps: bizSteps(b) }); }
+      catch { failed.push(TYPE_LABEL[b.type]); }
+    }
+    setSubmitting(false);
+    if (failed.length) { setError(`Customer created, but these businesses could not be added: ${failed.join(', ')}. Open the customer and use "Add business".`); return; }
+    onSuccess();
+  };
+  const input = 'w-full h-10 px-3 border border-ink-border rounded-md text-[14px] focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all';
+
+  return (
+    <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4 cp-fade" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl max-w-[560px] w-full cp-zoom-in" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-3.5 border-b border-ink-border flex items-center justify-between"><h2 className="text-[16px] font-semibold text-ink">New Customer</h2><button onClick={onClose} className="w-8 h-8 rounded-md text-ink-muted hover:bg-brand-light"><X className="w-4 h-4 mx-auto" /></button></div>
+        <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
+          <div><label className="block text-[13px] text-ink-muted mb-1.5">Name *</label><input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={input} /></div>
+          <div className="grid grid-cols-2 gap-3"><div><label className="block text-[13px] text-ink-muted mb-1.5">Phone</label><input value={phone} onChange={(e) => setPhone(e.target.value)} className={input} /></div><div><label className="block text-[13px] text-ink-muted mb-1.5">Email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></div></div>
+          <div><label className="block text-[13px] text-ink-muted mb-1.5">Company</label><input value={company} onChange={(e) => setCompany(e.target.value)} className={input} /></div>
+
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Businesses ({biz.length})</span>
+            {biz.length > 1 && total > 0 && <span className="text-[12.5px] text-ink">Total contract value <b>{inr(total)}</b></span>}
+          </div>
+          {biz.map((b, n) => (
+            <div key={b.key} className="border border-ink-border rounded-xl p-3.5 space-y-3 cp-fade-up" aria-label={`Business ${n + 1}`} role="group">
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-semibold text-ink flex items-center gap-2"><span className="w-5 h-5 rounded-full bg-ink text-white text-[11px] flex items-center justify-center">{n + 1}</span>Business {n + 1}</span>
+                {biz.length > 1 && <button type="button" onClick={() => setBiz((list) => list.filter((x) => x.key !== b.key))} className="text-[12px] text-ink-muted hover:text-danger flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" />Remove</button>}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="block text-[13px] text-ink-muted mb-1.5">Business Type</label><select value={b.type} onChange={(e) => setB(b.key, { type: e.target.value as BusinessType, services: [] })} className={cn(input, 'bg-white')}>{BUSINESS_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</select></div>
+                <div><label className="block text-[13px] text-ink-muted mb-1.5">Contract Value (₹)</label><input type="number" min={0} value={b.value} onChange={(e) => setB(b.key, { value: e.target.value })} placeholder="Optional" className={input} /></div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="block text-[13px] text-ink-muted mb-1.5">Work Start Date</label><input type="date" value={b.start} onChange={(e) => setB(b.key, { start: e.target.value })} className={input} /></div>
+                <div><label className="block text-[13px] text-ink-muted mb-1.5">Work End Date</label><input type="date" value={b.end} min={b.start || undefined} onChange={(e) => setB(b.key, { end: e.target.value })} className={input} /></div>
+              </div>
+              {(SERVICE_CATALOG[b.type] || []).length > 0 && (
+                <div key={b.type}><label className="block text-[13px] text-ink-muted mb-1.5">Services Required <span className="text-[11.5px]">(select one or more)</span></label><div className="border border-ink-border rounded-lg p-3 bg-ink-bg/40"><ServicePicker type={b.type} value={b.services} onChange={(v) => setB(b.key, { services: v })} /></div></div>
+              )}
+            </div>
+          ))}
+          {biz.length < 6 && (
+            <button type="button" onClick={addBiz} className="w-full h-10 rounded-xl border border-dashed border-brand/60 text-brand text-[13px] font-medium flex items-center justify-center gap-1.5 hover:bg-brand-light/40"><Plus className="w-4 h-4" />Add another business</button>
+          )}
+          {biz.length > 1 && <p className="text-[12px] text-ink-muted">Each business gets its own contract value, workflow and payments, and shows on its own line in reports.</p>}
+          {error && <div className="text-[13px] text-danger bg-red-50 border border-red-200 rounded-md px-3 py-2 cp-shake">{error}</div>}
+        </div>
+        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-ink-border"><button onClick={onClose} className="h-10 px-4 rounded-md border border-ink-border text-[13.5px] hover:bg-brand-light">Cancel</button><button onClick={submit} disabled={submitting} className="h-10 px-5 rounded-md bg-brand text-white text-[13.5px] font-medium hover:bg-brand-hover active:scale-[.97] transition-all disabled:opacity-50">{submitting ? 'Creating…' : biz.length > 1 ? `Create with ${biz.length} businesses` : 'Create'}</button></div>
+      </div>
+    </div>
+  );
+}
+
+function CustomerDrawer({ customerId, onClose, onDelete, onOpen }: { customerId: string; onClose: () => void; onDelete?: (id: string, name: string) => void; onOpen?: (id: string) => void }) {
   const qc = useQueryClient();
+  const [addingBusiness, setAddingBusiness] = useState(false);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteText, setNoteText] = useState('');
@@ -1411,6 +1533,8 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
               </div>
             </section>
 
+            <BusinessesCard c={c} currentId={customerId} wf={wf} onOpen={onOpen} onAdd={() => setAddingBusiness(true)} />
+
             <section className="bg-white border border-ink-border rounded-xl p-5 cp-fade-up" style={{ animationDelay: '30ms' }}>
               <div className="flex justify-between items-center mb-3"><h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><CalendarDays className="w-4 h-4 text-brand" /> Work Schedule</h3><WorkDates start={wf.startDate} end={wf.endDate} done={wf.workDone} /></div>
               <div className="grid grid-cols-2 gap-3">
@@ -1503,6 +1627,7 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
           </div>
         )}
       </aside>
+      {addingBusiness && c && <AddBusinessModal c={c} onClose={() => setAddingBusiness(false)} onCreated={(id) => { setAddingBusiness(false); qc.invalidateQueries({ queryKey: ['customers'] }); qc.invalidateQueries({ queryKey: ['customer'] }); onOpen?.(id); }} />}
       {toast && (<div className="fixed bottom-6 right-6 z-50 cp-fade-up"><div className="bg-ink text-white px-4 py-2 rounded-md shadow-lg text-[13px] flex items-center gap-2"><Check className="w-4 h-4 text-green-400" /> {toast}</div></div>)}
     </>
   );

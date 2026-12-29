@@ -26,6 +26,14 @@ export const ConvertLeadSchema = z.object({
   createProject: z.boolean().optional(),
 });
 
+// Another business (its own account, contract value and payments) for an existing client
+export const AddBusinessSchema = z.object({
+  businessType: z.string().min(1).max(50),
+  serviceType: z.string().max(500).optional(),
+  completedSteps: z.array(z.string().max(300)).max(50).optional(),
+});
+export type AddBusinessInput = z.infer<typeof AddBusinessSchema>;
+
 export const ListCustomersQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
   pageSize: z.coerce.number().min(1).max(100).default(20),

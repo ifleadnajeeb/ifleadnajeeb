@@ -39,6 +39,10 @@ export const customersService = {
     const res = await api.post('/customers', input);
     return res.data.data as Customer;
   },
+  addBusiness: async (id: string, input: { businessType: string; serviceType?: string; completedSteps?: string[] }) => {
+    const res = await api.post(`/customers/${id}/businesses`, input);
+    return res.data.data as Customer;
+  },
   update: async (id: string, input: any) => {
     const res = await api.patch(`/customers/${id}`, input);
     return res.data.data as Customer;
