@@ -21,6 +21,7 @@ import {
   Settings,
   RefreshCw,
   Bot,
+  ChartNoAxesCombined,
 } from 'lucide-react';
 import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
@@ -49,6 +50,7 @@ const NAV: NavItem[] = [
   { label: 'AI Assistant',  href: '/ai',           icon: Sparkles,        permission: 'ai:read' },
   { label: 'AI & WhatsApp Inbox', href: '/inbox',  icon: MessageCircle,   permission: 'leads:read' },
   { label: 'AI Chatbot Settings', href: '/chatbot-settings', icon: Bot,  permission: 'settings:read' },
+  { label: 'AI Monitoring', href: '/ai-monitoring', icon: ChartNoAxesCombined, permission: 'settings:read' },
   { label: 'Voice AI',      href: '/voice',        icon: Mic,             permission: 'ai:read' },
   { label: 'Integrations',  href: '/integrations', icon: Plug,            permission: 'integrations:read' },
   { label: 'WhatsApp',      href: '/whatsapp',     icon: MessageCircle,   permission: 'integrations:read' },
@@ -89,6 +91,7 @@ export function DesktopSidebar() {
             if (item.label === 'Renewal Check') return canRenewals;
             if (item.label === 'AI & WhatsApp Inbox') return ['ADMIN', 'BDM', 'CEO', 'SALES_HEAD', 'BDE'].includes(role);
             if (item.label === 'AI Chatbot Settings') return ['ADMIN', 'BDM', 'CEO'].includes(role);
+            if (item.label === 'AI Monitoring') return ['ADMIN', 'BDM'].includes(role);
             if (isDevRole) {
               const allowed = ['Dashboard', 'Tasks', 'Calendar'];
               return allowed.includes(item.label);

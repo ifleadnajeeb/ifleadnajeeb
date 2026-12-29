@@ -33,7 +33,8 @@ export default function InboxPage() {
   const [search, setSearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
+  // ?c=<conversationId> opens that chat (used by AI Monitoring links)
+  const [selected, setSelected] = useState<string | null>(() => new URLSearchParams(window.location.search).get('c'));
   const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {

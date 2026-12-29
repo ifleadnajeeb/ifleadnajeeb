@@ -38,6 +38,7 @@ import extraWorkRoutes from './modules/extra-work/extra-work.routes.js';
 import inboxRoutes from './modules/inbox/inbox.routes.js';
 import chatbotRoutes from './modules/chatbot/chatbot.routes.js';
 import handoverRoutes from './modules/handover/handover.routes.js';
+import monitoringRoutes from './modules/monitoring/monitoring.routes.js';
 
 export const app = express();
 
@@ -89,6 +90,7 @@ app.use('/api/extra-work', extraWorkRoutes);
 app.use('/api/inbox', inboxRoutes);
 app.use('/api/chatbot', chatbotRoutes);
 app.use('/api/handover', handoverRoutes);
+app.use('/api/monitoring', monitoringRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'NOT_FOUND', message: 'Route not found' });
