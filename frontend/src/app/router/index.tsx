@@ -25,6 +25,7 @@ const AppointmentsPage = lazy(() => import('@/features/appointments/pages/Appoin
 const CalendarPage = lazy(() => import('@/features/calendar/pages/CalendarPage'));
 const RenewalsPage = lazy(() => import('@/features/renewals/RenewalsPage'));
 const InboxPage = lazy(() => import('@/features/inbox/InboxPage'));
+const ChatbotSettingsPage = lazy(() => import('@/features/chatbot/ChatbotSettingsPage'));
 
 function LoadingScreen() {
   return (
@@ -74,6 +75,7 @@ export const router = createBrowserRouter([
           { path: '/works', element: <SuspenseWrap><TasksPage /></SuspenseWrap> },
           { path: '/ai', element: <SuspenseWrap><AIAssistantPage /></SuspenseWrap> },
           { path: '/inbox', element: <SuspenseWrap><InboxPage /></SuspenseWrap> },
+          { path: '/chatbot-settings', element: <SuspenseWrap><ChatbotSettingsPage /></SuspenseWrap> },
           { path: '/reports', element: <SuspenseWrap><ReportsPage /></SuspenseWrap> },
           { path: '/reports/user/:userId', element: <SuspenseWrap><ReportsPage /></SuspenseWrap> },
           { path: '/daily-reports', element: <SuspenseWrap><DailyReportsPage /></SuspenseWrap> },

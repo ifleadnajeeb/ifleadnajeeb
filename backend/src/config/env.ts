@@ -23,6 +23,10 @@ const EnvSchema = z.object({
   OPENAI_API_KEY: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  // Any OpenAI-compatible provider (e.g. Together, Mistral, OpenRouter, a local server).
+  AI_CUSTOM_BASE_URL: z.string().optional(),
+  AI_CUSTOM_API_KEY: z.string().optional(),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
   META_VERIFY_TOKEN: z.string().optional(),

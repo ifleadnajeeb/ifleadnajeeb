@@ -5,6 +5,7 @@ import {
   canAssign, inboxScopeFor, isWindowOpen, nextStatus, normalizePhone, optCommand,
   parseWhatsAppValue, phoneKey, windowClosesAt,
 } from './inbox.logic.js';
+import { chatbotReady, chatbotService } from '../chatbot/chatbot.service.js';
 import { sendTemplate as cloudTemplate, sendText as cloudText, WhatsAppSendError, whatsappStatus } from './whatsapp.cloud.js';
 
 const STATUSES = ['OPEN', 'PENDING', 'CLOSED'] as const;
@@ -104,6 +105,8 @@ async function recordInbound(organizationId: string, m: ReturnType<typeof parseW
           leadId, customerId: lead?.customerId ?? customer?.id ?? null,
           assignedToId: lead?.assignedToId ?? customer?.ownerId ?? null,
           serviceInterest: lead?.service ?? null,
+          // New enquiries start with the AI chatbot when it is switched on in AI Chatbot Settings.
+          ...((await chatbotReady(organizationId)) ? { aiEnabled: true, handler: 'AI' } : {}),
         },
       });
     } catch (e: any) {
@@ -116,7 +119,8 @@ async function recordInbound(organizationId: string, m: ReturnType<typeof parseW
     await prisma.waMessage.create({
       data: {
         organizationId, conversationId: conv.id, direction: 'IN', kind: m.kind, body: m.body || '[empty message]',
-        waMessageId: m.waMessageId, status: 'received', createdAt: m.timestamp,
+        // Arrival time keeps messages in order (WhatsApp timestamps only have whole seconds).
+        waMessageId: m.waMessageId, status: 'received',
       },
     });
   } catch (e: any) {
@@ -144,7 +148,10 @@ async function recordInbound(organizationId: string, m: ReturnType<typeof parseW
       },
     });
   }
-  if (conv.assignedToId) {
+  // If the bot was switched off, chats still marked AI are treated as human so the owner is alerted.
+  const aiHandling = conv.aiEnabled && conv.handler === 'AI' && (await chatbotReady(organizationId));
+  if (aiHandling && !cmd) chatbotService.onInbound(organizationId, conv.id);
+  if (conv.assignedToId && !aiHandling) {
     await prisma.notification.create({
       data: {
         organizationId, userId: conv.assignedToId, type: 'whatsapp_message',
@@ -176,7 +183,7 @@ export const inboxService = {
       prisma.waConversation.count({ where: { AND: [where, { assignedToId: null }] } }),
       prisma.waConversation.aggregate({ where, _sum: { unreadCount: true } }),
     ]);
-    return { total, ai, human, pending, unassigned, unread: unread._sum.unreadCount ?? 0, whatsapp: whatsappStatus() };
+    return { total, ai, human, pending, unassigned, unread: unread._sum.unreadCount ?? 0, whatsapp: whatsappStatus(), chatbotReady: await chatbotReady(actor.organizationId) };
   },
 
   async list(actor: AuthUser, q: any) {
@@ -356,13 +363,14 @@ export const inboxService = {
 
   async update(actor: AuthUser, id: string, input: { status?: string; aiEnabled?: boolean; serviceInterest?: string | null }) {
     const conv = await getAccessible(actor, id);
-    if (input.aiEnabled === true) {
-      throw new AppError(409, 'AI_NOT_READY', 'The AI chatbot is not set up yet. It will be switched on from AI Chatbot Settings.');
+    if (input.aiEnabled === true && !(await chatbotReady(actor.organizationId))) {
+      throw new AppError(409, 'AI_NOT_READY', 'Switch the chatbot on in AI Chatbot Settings first (it needs an AI provider key).');
     }
     if (input.status && !STATUSES.includes(input.status as any)) throw new ValidationError('Unknown status');
     const data: any = {};
     if (input.status) data.status = input.status;
     if (input.aiEnabled === false) { data.aiEnabled = false; data.handler = 'HUMAN'; }
+    if (input.aiEnabled === true) { data.aiEnabled = true; data.handler = 'AI'; }
     if (input.serviceInterest !== undefined) data.serviceInterest = input.serviceInterest || null;
     await prisma.waConversation.update({ where: { id }, data });
     await audit(actor, 'wa.update', id, { before: { status: conv.status, aiEnabled: conv.aiEnabled, serviceInterest: conv.serviceInterest }, after: input });

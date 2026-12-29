@@ -159,7 +159,7 @@ export default function InboxPage() {
         {/* Chat */}
         <div className={cn('flex-1 min-w-0 flex', !selected && 'hidden md:flex')}>
           {selected
-            ? <ChatPane key={selected} id={selected} people={people.data || []} onBack={() => setSelected(null)} />
+            ? <ChatPane key={selected} id={selected} people={people.data || []} onBack={() => setSelected(null)} chatbotReady={Boolean(s?.chatbotReady)} />
             : <div className="flex-1 flex flex-col items-center justify-center text-ink-muted text-[14px] gap-2"><MessageCircle className="w-10 h-10 opacity-30" />Select a conversation</div>}
         </div>
       </div>
@@ -203,7 +203,7 @@ function Ticks({ m }: { m: WaMsg }) {
   return null;
 }
 
-function ChatPane({ id, people, onBack }: { id: string; people: { id: string; name: string; role: string }[]; onBack: () => void }) {
+function ChatPane({ id, people, onBack, chatbotReady }: { id: string; people: { id: string; name: string; role: string }[]; onBack: () => void; chatbotReady: boolean }) {
   const qc = useQueryClient();
   const { user } = useAuth();
   const detail = useQuery({ queryKey: ['inbox', 'conv', id], queryFn: () => inboxService.get(id), refetchInterval: 5000 });
@@ -294,12 +294,17 @@ function ChatPane({ id, people, onBack }: { id: string; people: { id: string; na
               <Hand className="w-3.5 h-3.5" /> Take over
             </button>
           )}
-          <label className="flex items-center gap-1.5 text-[12.5px] text-ink-muted cursor-not-allowed" title="AI replies are set up in AI Chatbot Settings (next phase)">
+          <button
+            disabled={busy || (!d.aiEnabled && !chatbotReady)}
+            onClick={() => run(() => inboxService.update(id, { aiEnabled: !d.aiEnabled }), d.aiEnabled ? 'AI replies off for this chat' : 'AI will answer this chat')}
+            className={cn('flex items-center gap-1.5 text-[12.5px] disabled:cursor-not-allowed disabled:opacity-60', d.aiEnabled ? 'text-purple-700 font-semibold' : 'text-ink-muted')}
+            title={d.aiEnabled ? 'AI is answering this chat. Click to stop it.' : chatbotReady ? 'Let the AI chatbot answer this chat' : 'Switch the chatbot on in AI Chatbot Settings first'}
+          >
             <span className={cn('w-8 h-[18px] rounded-full relative transition', d.aiEnabled ? 'bg-purple-600' : 'bg-ink-border')}>
               <span className={cn('absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all', d.aiEnabled ? 'left-[16px]' : 'left-[2px]')} />
             </span>
             AI
-          </label>
+          </button>
           <button onClick={() => setShowInfo((v) => !v)} className={cn('w-8 h-8 rounded-md flex items-center justify-center xl:hidden', showInfo ? 'bg-brand-light text-brand' : 'hover:bg-ink-bg text-ink-muted')} title="Customer info"><Info className="w-4 h-4" /></button>
         </div>
 

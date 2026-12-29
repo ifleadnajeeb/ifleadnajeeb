@@ -35,6 +35,7 @@ import targetRoutes from './modules/targets/target.routes.js';
 import renewalRoutes from './modules/renewals/renewal.routes.js';
 import extraWorkRoutes from './modules/extra-work/extra-work.routes.js';
 import inboxRoutes from './modules/inbox/inbox.routes.js';
+import chatbotRoutes from './modules/chatbot/chatbot.routes.js';
 
 export const app = express();
 
@@ -83,6 +84,7 @@ app.use('/api/targets', targetRoutes);
 app.use('/api/renewals', renewalRoutes);
 app.use('/api/extra-work', extraWorkRoutes);
 app.use('/api/inbox', inboxRoutes);
+app.use('/api/chatbot', chatbotRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'NOT_FOUND', message: 'Route not found' });

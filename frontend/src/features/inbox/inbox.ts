@@ -28,6 +28,7 @@ export interface ConversationDetail extends Omit<ConversationRow, 'lastMessage' 
 export interface InboxStats {
   total: number; ai: number; human: number; pending: number; unassigned: number; unread: number;
   whatsapp: { connected: boolean; appSecretSet: boolean; verifyTokenSet: boolean };
+  chatbotReady: boolean;
 }
 
 export interface ListFilters {
