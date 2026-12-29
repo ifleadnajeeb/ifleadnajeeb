@@ -96,6 +96,7 @@ export async function getLeadFacts(req: AuthRequest, id: string) {
       email: lead.email,
       phone: lead.phone,
       company: lead.company,
+      service: lead.service ?? null,
       source: lead.source,
       status: lead.status,
       priority: lead.priority,

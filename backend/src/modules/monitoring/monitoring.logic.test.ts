@@ -57,6 +57,12 @@ describe('report', () => {
     expect(r.cards.avgAiResponseMs).toBe(60000);
     expect(r.cards.avgHumanResponseMs).toBe(15 * 60000);
   });
+  it('counts a lead with several services under each one', () => {
+    const multi = buildReport({ convs: convs.map((c: any) => ({ ...c, serviceInterest: null })), msgs, leads: [{ id: 'L1', status: 'WON', service: 'Website, Logo' }, { id: 'L2', status: 'NEW', service: 'Website' }], users: [{ id: 'u1', name: 'Asha' }], range, now: T(60) });
+    const by = Object.fromEntries(multi.byService.map((x) => [x.service, x]));
+    expect(by.Website).toMatchObject({ enquiries: 2, won: 1 });
+    expect(by.Logo).toMatchObject({ enquiries: 1, won: 1 });
+  });
   it('services, conversion and employees', () => {
     expect(r.byService).toEqual([{ service: 'Website', enquiries: 2, won: 1, lost: 0 }]);
     expect(r.conversion).toMatchObject({ leads: 2, won: 1, rate: 50 });

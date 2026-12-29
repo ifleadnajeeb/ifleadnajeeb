@@ -5,6 +5,7 @@ import { api } from '@/shared/api/client';
 import { toast } from '@/shared/utils/toast';
 import { cn } from '@/shared/utils/cn';
 import { Lead } from '../services/leads.service';
+import { ServicePicker, splitServices, joinServices } from './ServicePicker';
 
 interface Props {
   lead: Lead | null;
@@ -50,6 +51,7 @@ export function EditLeadModal({ lead, onClose, onSuccess }: Props) {
   const [source, setSource] = useState('manual');
   const [priority, setPriority] = useState('MEDIUM');
   const [company, setCompany] = useState('');
+  const [services, setServices] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -64,6 +66,7 @@ export function EditLeadModal({ lead, onClose, onSuccess }: Props) {
     setSource(lead.source || 'manual');
     setPriority(PRIORITIES.some((p) => p.value === lead.priority) ? lead.priority : 'MEDIUM');
     setCompany(lead.company || '');
+    setServices(splitServices((lead as any).service));
     setNotes((lead as any).notes || '');
     setError('');
     setSubmitting(false);
@@ -88,6 +91,7 @@ export function EditLeadModal({ lead, onClose, onSuccess }: Props) {
         email: cleanEmail,
         status, source, priority,
         company: company.trim() || null,
+        service: services.length ? joinServices(services) : null,
         notes: notes.trim() || null,
       });
       toast('Lead updated', `${name.trim()} has been saved.`);
@@ -142,6 +146,10 @@ export function EditLeadModal({ lead, onClose, onSuccess }: Props) {
               <div>
                 <label className={label}>Project / Company</label>
                 <Field icon={Building2}><input value={company} onChange={(e) => setCompany(e.target.value)} maxLength={100} className={field} placeholder="e.g. Trademark" /></Field>
+              </div>
+              <div>
+                <label className={label}>Services <span className="font-normal">(choose one or more)</span></label>
+                <ServicePicker value={services} onChange={setServices} />
               </div>
 
               <div className="pt-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Lead details</div>

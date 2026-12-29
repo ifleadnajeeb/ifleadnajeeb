@@ -73,7 +73,7 @@ export const automationService = {
       getChatbotSettings(actor.organizationId),
       prisma.lead.findMany({ where: { organizationId: actor.organizationId, service: { not: null } }, distinct: ['service'], select: { service: true }, take: 50 }),
     ]);
-    const services = [...new Set([...(settings.services ?? []).map((s: any) => s.name), ...leadServices.map((l) => l.service!)].filter(Boolean))];
+    const services = [...new Set([...(settings.services ?? []).map((s: any) => s.name), ...leadServices.flatMap((l) => l.service!.split(',').map((x) => x.trim()))].filter(Boolean))];
     return {
       triggers: TRIGGERS, statuses: LEAD_STATUSES, services,
       users: users.filter((u) => actor.role === 'ADMIN' || !['ADMIN', 'CEO'].includes(u.role.name)).map((u) => ({ id: u.id, name: u.name, role: u.role.name })),

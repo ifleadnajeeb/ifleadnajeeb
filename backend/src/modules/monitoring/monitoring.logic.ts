@@ -158,13 +158,16 @@ export function buildReport(input: {
   // services (enquiries in range)
   const svc = new Map<string, { service: string; enquiries: number; won: number; lost: number }>();
   for (const c of enquiries) {
-    const k = c.serviceInterest || (c.leadId ? leadById.get(c.leadId)?.service : null) || 'Not known yet';
-    const row = svc.get(k) ?? { service: k, enquiries: 0, won: 0, lost: 0 };
-    row.enquiries++;
+    const raw = c.serviceInterest || (c.leadId ? leadById.get(c.leadId)?.service : null) || 'Not known yet';
     const l = c.leadId ? leadById.get(c.leadId) : null;
-    if (l && WON.includes(l.status)) row.won++;
-    if (l && l.status === 'LOST') row.lost++;
-    svc.set(k, row);
+    // a lead can have several services ("A, B"): count the enquiry under each
+    for (const k of [...new Set(raw.split(',').map((x) => x.trim()).filter(Boolean))]) {
+      const row = svc.get(k) ?? { service: k, enquiries: 0, won: 0, lost: 0 };
+      row.enquiries++;
+      if (l && WON.includes(l.status)) row.won++;
+      if (l && l.status === 'LOST') row.lost++;
+      svc.set(k, row);
+    }
   }
   const byService = [...svc.values()].sort((a, b) => b.enquiries - a.enquiries);
 

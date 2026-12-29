@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, CheckCircle2, CalendarClock, UserCheck, AlertTriangle } from 'lucide-react';
 import { api } from '@/shared/api/client';
 import { usersService, type AppUser, ROLE_LABEL } from '@/features/users/services/users.service';
-import { configService, type ConfigItem } from '@/features/config/services/config.service';
+import { ServicePicker, joinServices } from './ServicePicker';
 
 interface Props {
   open: boolean;
@@ -87,8 +87,7 @@ export function AddLeadModal({
   const [notes, setNotes] = useState('');
   
   // 👇 RESTORED: Service States 👇
-  const [service, setService] = useState('');
-  const [services, setServices] = useState<ConfigItem[]>([]);
+  const [services, setServices] = useState<string[]>([]);
 
   const [users, setUsers] = useState<AppUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -153,15 +152,6 @@ export function AddLeadModal({
     return () => clearTimeout(timer);
   }, [phone, open]);
 
-  // 👇 RESTORED: Load Services 👇
-  useEffect(() => {
-    if (!open) return;
-    configService
-      .list('service')
-      .then(setServices)
-      .catch(() => setServices([]));
-  }, [open]);
-
   if (!open) return null;
 
   const reset = () => {
@@ -170,7 +160,7 @@ export function AddLeadModal({
     setSource('manual'); setStatus('NEW'); setPriority('MEDIUM');
     setValue(''); setNextFollowupDate(''); setNextFollowupTime('');
     setAssignedToId(defaultAssignedToId ?? '');
-    setNotes(''); setService(''); setError(''); setSuccess(false);
+    setNotes(''); setServices([]); setError(''); setSuccess(false);
     setDuplicateMatches([]); setForceDuplicate(false); setCheckingPhone(false);
     setDuplicates([]); setIgnoreDuplicate(false); 
   };
@@ -217,7 +207,7 @@ export function AddLeadModal({
         value: value ? Number(value) : undefined,
         notes: notes.trim() || undefined,
         assignedToId: assignedToId || undefined,
-        service: service || undefined, // 👈 Sending service to backend
+        service: services.length ? joinServices(services) : undefined,
         nextFollowupAt: nextFollowupAt,
         forceCreate: ignoreDuplicate 
       };
@@ -364,22 +354,9 @@ export function AddLeadModal({
               className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white focus:outline-none focus:border-brand" />
           </div>
 
-          {/* 👇 RESTORED: Service Dropdown 👇 */}
           <div>
-            <label className="block text-[13px] text-ink-muted mb-1.5">Service</label>
-            <select
-              value={service}
-              onChange={(e) => setService(e.target.value)}
-              className="w-full h-10 px-3 border border-ink-border rounded-md text-[14px] bg-white focus:outline-none focus:border-brand"
-            >
-              <option value="">— Select service —</option>
-              {services.map((s: any) => (
-                <option key={s.id} value={s.name}>{s.name}</option>
-              ))}
-            </select>
-            {services.length === 0 && (
-              <p className="text-[12px] text-ink-muted mt-1">No services yet. Add them in Configuration → Service.</p>
-            )}
+            <label className="block text-[13px] text-ink-muted mb-1.5">Services <span className="text-[12px]">(choose one or more)</span></label>
+            <ServicePicker value={services} onChange={setServices} />
           </div>
 
           {/* Source / Status */}

@@ -380,6 +380,10 @@ function OverviewTab({ data }: { data: LeadFactsResponse }) {
           <span className="text-ink">
             {lead.company ?? <em className="text-ink-muted">Not available</em>}
           </span>
+          <span className="text-ink-muted">Services</span>
+          <span className="text-ink">
+            {(lead as any).service ? (lead as any).service : <em className="text-ink-muted">Not selected</em>}
+          </span>
           <span className="text-ink-muted">Lead ID</span>
           <span className="text-ink font-mono text-[12px]">#{lead.id.slice(-8)}</span>
           <span className="text-ink-muted">Source</span>

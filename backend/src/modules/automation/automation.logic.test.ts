@@ -60,3 +60,11 @@ describe('helpers', () => {
     expect(describeAction({ type: 'update_lead', status: 'CONTACTED', priority: 'HOT' } as any)).toBe('Update lead → contacted · hot priority');
   });
 });
+
+describe('leads with several services', () => {
+  it('matches a rule when any of the lead services is chosen', () => {
+    const now = new Date('2026-12-29T00:00:00Z');
+    expect(checkConditions({ services: ['Logo Brandkit'] }, { ...facts, service: 'Website Development, Logo Brandkit' }, now).ok).toBe(true);
+    expect(checkConditions({ services: ['ERP'] }, { ...facts, service: 'Website Development, Logo Brandkit' }, now).ok).toBe(false);
+  });
+});

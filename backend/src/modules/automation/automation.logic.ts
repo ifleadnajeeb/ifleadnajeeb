@@ -98,7 +98,7 @@ const norm = (s: string) => s.trim().toLowerCase();
 
 /** All set conditions must hold. Returns the first one that fails, in plain words. */
 export function checkConditions(c: Conditions, f: Facts, now = new Date()): { ok: true } | { ok: false; reason: string } {
-  if (c.services?.length && !(f.service && c.services.map(norm).includes(norm(f.service)))) return { ok: false, reason: `service is ${f.service ?? 'not known'}` };
+  if (c.services?.length && !(f.service && f.service.split(',').some((x) => c.services!.map(norm).includes(norm(x))))) return { ok: false, reason: `service is ${f.service ?? 'not known'}` };
   if (c.statuses?.length && !(f.leadStatus && c.statuses.includes(f.leadStatus as any))) return { ok: false, reason: `lead status is ${f.leadStatus ?? 'none'}` };
   if (c.employee === 'active' && f.ownerActive !== true) return { ok: false, reason: f.ownerActive === null ? 'nobody is assigned' : 'the assigned employee is inactive' };
   if (c.employee === 'inactive_or_none' && f.ownerActive === true) return { ok: false, reason: 'the assigned employee is active' };
