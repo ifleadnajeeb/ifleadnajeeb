@@ -11,4 +11,10 @@ export const followupController = {
     const result = await followupService.complete(req, req.params.id, req.body);
     res.json(result);
   },
+  async reschedule(req: AuthRequest, res: Response) {
+    res.json(await followupService.reschedule(req, req.params.id, req.body));
+  },
+  async cancel(req: AuthRequest, res: Response) {
+    res.json(await followupService.cancel(req, req.params.id, req.body));
+  },
 };

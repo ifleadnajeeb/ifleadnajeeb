@@ -9,7 +9,7 @@ export interface Followup {
   status: 'PENDING' | 'COMPLETED' | 'MISSED' | 'CANCELLED';
   completedAt: string | null;
   result: string | null;
-  lead: { id: string; name: string; phone: string | null } | null;
+  lead: { id: string; name: string; phone: string | null; status?: string; service?: string | null } | null;
   assignedTo: { id: string; name: string } | null;
   createdBy: { id: string; name: string } | null;
   createdAt: string;
@@ -22,7 +22,7 @@ export interface FollowupsListResponse {
     pageSize: number;
     total: number;
     totalPages: number;
-    counts: { overdue: number; today: number; upcoming: number; completed: number };
+    counts: { pending: number; overdue: number; today: number; upcoming: number; completed: number; cancelled: number };
   };
 }
 
@@ -35,4 +35,6 @@ export const followupsService = {
     const res = await api.post(`/followups/${id}/complete`, body);
     return res.data;
   },
+  reschedule: async (id: string, body: { dueAt: string; reason?: string }) => (await api.post(`/followups/${id}/reschedule`, body)).data,
+  cancel: async (id: string, body: { reason?: string } = {}) => (await api.post(`/followups/${id}/cancel`, body)).data,
 };

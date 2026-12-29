@@ -3,6 +3,7 @@ import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { NotFoundError } from '../../shared/errors.js';
 import { awardXpOnce } from '../missions/missions.service.js';
 import type { ListFollowupsQuery, CompleteFollowupInput } from './followup.schema.js';
+import { ValidationError as BadRequestError } from '../../shared/errors.js';
 import { customerService } from '../customers/customer.service.js';
 
 async function buildScope(req: AuthRequest): Promise<any> {
@@ -47,15 +48,15 @@ async function collectDescendants(rootId: string): Promise<string[]> {
   return ids;
 }
 
+// Day boundaries in India time (the server runs on UTC).
+const IST_MS = 5.5 * 3600_000;
 function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
+  const d = new Date(Date.now() + IST_MS);
+  d.setUTCHours(0, 0, 0, 0);
+  return new Date(d.getTime() - IST_MS);
 }
 function startOfTomorrow(): Date {
-  const d = startOfToday();
-  d.setDate(d.getDate() + 1);
-  return d;
+  return new Date(startOfToday().getTime() + 24 * 3600_000);
 }
 
 export const followupService = {
@@ -67,13 +68,25 @@ export const followupService = {
 
     // Base filters (scope only — no group yet)
     const baseWhere: any = { ...scope };
-    if (query.search) baseWhere.title = { contains: query.search, mode: 'insensitive' };
+    if (query.search) {
+      const q = query.search.trim();
+      const digits = q.replace(/\D/g, '');
+      baseWhere.OR = [
+        { title: { contains: q, mode: 'insensitive' } },
+        { lead: { name: { contains: q, mode: 'insensitive' } } },
+        ...(digits.length >= 4 ? [{ lead: { phone: { contains: digits } } }] : []),
+      ];
+    }
     if (query.assignedToId) baseWhere.assignedToId = query.assignedToId;
     if (query.leadId) baseWhere.leadId = query.leadId;
 
     // Group filter
     const where: any = { ...baseWhere };
-    if (query.group === 'overdue') {
+    if (query.group === 'pending') {
+      where.status = 'PENDING';
+    } else if (query.group === 'cancelled') {
+      where.status = 'CANCELLED';
+    } else if (query.group === 'overdue') {
       where.status = 'PENDING';
       where.dueAt = { lt: today };
     } else if (query.group === 'today') {
@@ -87,22 +100,23 @@ export const followupService = {
     }
 
     // Counts for KPI cards (always using baseWhere, no group filter)
-    const [overdue, todayCount, upcoming, completed] = await Promise.all([
+    const [overdue, todayCount, upcoming, completed, cancelled] = await Promise.all([
       prisma.followup.count({ where: { ...baseWhere, status: 'PENDING', dueAt: { lt: today } } }),
       prisma.followup.count({ where: { ...baseWhere, status: 'PENDING', dueAt: { gte: today, lt: tomorrow } } }),
       prisma.followup.count({ where: { ...baseWhere, status: 'PENDING', dueAt: { gte: tomorrow } } }),
       prisma.followup.count({ where: { ...baseWhere, status: 'COMPLETED' } }),
+      prisma.followup.count({ where: { ...baseWhere, status: 'CANCELLED' } }),
     ]);
 
     const [data, total] = await Promise.all([
       prisma.followup.findMany({
         where,
         include: {
-          lead: { select: { id: true, name: true, phone: true, notes: true } },
+          lead: { select: { id: true, name: true, phone: true, notes: true, status: true, service: true } },
           assignedTo: { select: { id: true, name: true } },
           createdBy: { select: { id: true, name: true } },
         },
-        orderBy: { dueAt: 'asc' },
+        orderBy: query.group === 'completed' || query.group === 'cancelled' ? { updatedAt: 'desc' } : { dueAt: 'asc' },
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       }),
@@ -129,9 +143,51 @@ export const followupService = {
         pageSize: query.pageSize,
         total,
         totalPages: Math.ceil(total / query.pageSize),
-        counts: { overdue, today: todayCount, upcoming, completed },
+        counts: { pending: overdue + todayCount + upcoming, overdue, today: todayCount, upcoming, completed, cancelled },
       },
     };
+  },
+
+  /** Move a pending follow-up to a new time. The change is written to the lead's history. */
+  async reschedule(req: AuthRequest, id: string, input: { dueAt: string; reason?: string }) {
+    const actor = req.user!;
+    const existing = await prisma.followup.findFirst({ where: { id, ...(await buildScope(req)) } });
+    if (!existing) throw new NotFoundError('Follow-up not found in your scope');
+    if (existing.status !== 'PENDING') throw new BadRequestError('Only pending follow-ups can be rescheduled');
+    const dueAt = new Date(input.dueAt);
+    if (dueAt.getTime() < Date.now() - 5 * 60_000) throw new BadRequestError('Choose a time in the future');
+    const fmt = (d: Date) => d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    await prisma.$transaction(async (tx) => {
+      await tx.followup.update({ where: { id }, data: { dueAt } });
+      if (existing.leadId) {
+        await tx.activity.create({ data: {
+          organizationId: actor.organizationId, type: 'followup', userId: actor.id, leadId: existing.leadId,
+          title: `Follow-up rescheduled: ${existing.title}`,
+          body: `${fmt(existing.dueAt)} → ${fmt(dueAt)}${input.reason ? ` · ${input.reason}` : ''}`,
+          metadata: { followupId: id, from: existing.dueAt, to: dueAt, reason: input.reason ?? null },
+        } });
+      }
+    });
+    return { success: true, dueAt };
+  },
+
+  /** Cancel a pending follow-up. It is kept (status CANCELLED), never deleted. */
+  async cancel(req: AuthRequest, id: string, input: { reason?: string }) {
+    const actor = req.user!;
+    const existing = await prisma.followup.findFirst({ where: { id, ...(await buildScope(req)) } });
+    if (!existing) throw new NotFoundError('Follow-up not found in your scope');
+    if (existing.status !== 'PENDING') throw new BadRequestError('Only pending follow-ups can be cancelled');
+    await prisma.$transaction(async (tx) => {
+      await tx.followup.update({ where: { id }, data: { status: 'CANCELLED', result: input.reason ? `Cancelled: ${input.reason}` : 'Cancelled' } });
+      if (existing.leadId) {
+        await tx.activity.create({ data: {
+          organizationId: actor.organizationId, type: 'followup', userId: actor.id, leadId: existing.leadId,
+          title: `Follow-up cancelled: ${existing.title}`, body: input.reason ?? null,
+          metadata: { followupId: id, reason: input.reason ?? null },
+        } });
+      }
+    });
+    return { success: true };
   },
 
   async complete(req: AuthRequest, id: string, input: CompleteFollowupInput) {

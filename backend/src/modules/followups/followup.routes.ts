@@ -6,6 +6,8 @@ import { audit } from '../../services/audit.service.js';
 import {
   ListFollowupsQuerySchema,
   CompleteFollowupSchema,
+  RescheduleFollowupSchema,
+  CancelFollowupSchema,
 } from './followup.schema.js';
 import { followupController } from './followup.controller.js';
 
@@ -25,6 +27,22 @@ router.post(
   validate(CompleteFollowupSchema),
   audit('followup.complete', 'Followup'),
   followupController.complete
+);
+
+router.post(
+  '/:id/reschedule',
+  requirePermission('followups:update'),
+  validate(RescheduleFollowupSchema),
+  audit('followup.reschedule', 'Followup'),
+  followupController.reschedule
+);
+
+router.post(
+  '/:id/cancel',
+  requirePermission('followups:update'),
+  validate(CancelFollowupSchema),
+  audit('followup.cancel', 'Followup'),
+  followupController.cancel
 );
 
 export default router;
