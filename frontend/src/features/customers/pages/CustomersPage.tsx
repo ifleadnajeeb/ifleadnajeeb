@@ -1,3 +1,4 @@
+import { CustomerMemory } from '@/features/handover/CustomerMemory';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -1494,6 +1495,8 @@ function CustomerDrawer({ customerId, onClose, onDelete }: { customerId: string;
               <div className="flex items-center justify-between mb-3"><h3 className="text-[14px] font-semibold text-ink flex items-center gap-2"><FileText className="w-4 h-4 text-brand" /> Notes</h3>{!isEditingNote && (<button onClick={() => { setNoteText(c.notes || ''); setIsEditingNote(true); }} className="text-[12px] text-brand hover:underline flex items-center gap-1 font-medium"><Edit2 className="w-3 h-3" /> Edit</button>)}</div>
               {isEditingNote ? (<div className="space-y-2 cp-fade"><textarea value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={3} className="w-full px-3 py-2 border border-ink-border rounded-md text-[13.5px] resize-none focus:outline-none focus:border-brand" placeholder="Add notes about this customer…" /><div className="flex justify-end gap-2"><button onClick={() => setIsEditingNote(false)} className="px-4 py-1.5 text-[13px] border border-ink-border rounded-md hover:bg-gray-50">Cancel</button><button onClick={saveNote} disabled={savingNote} className="px-4 py-1.5 text-[13px] bg-brand text-white rounded-md disabled:opacity-50">{savingNote ? 'Saving…' : 'Save'}</button></div></div>) : c.notes ? (<p className="text-[13.5px] text-ink whitespace-pre-wrap">{c.notes}</p>) : (<p className="text-[12.5px] text-ink-muted italic">No notes added.</p>)}
             </section>
+
+            <CustomerMemory customerId={customerId} />
           </div>
         )}
       </aside>

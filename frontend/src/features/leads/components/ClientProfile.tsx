@@ -3,8 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   X, Phone, MessageCircle, User, Calendar, Sparkles,
   LayoutList, Activity as ActivityIcon, Clock, FileText,
-  CheckSquare, CalendarCheck, Shield, UserCheck,
+  CheckSquare, CalendarCheck, Shield, UserCheck, Brain,
 } from 'lucide-react';
+import { CustomerMemory } from '@/features/handover/CustomerMemory';
+import { MEMORY_ROLES } from '@/features/handover/handover';
+import { useAuth } from '@/app/providers/auth-provider';
 import { leadsService, LeadFactsResponse } from '../services/leads.service';
 import { Badge, statusColor } from '@/components/ui/Badge';
 import { FollowUpModal } from './FollowUpModal';
@@ -23,7 +26,8 @@ type Tab =
   | 'timeline'
   | 'tasks'
   | 'appointments'
-  | 'audit';
+  | 'audit'
+  | 'memory';
 
 const TABS: { id: Tab; label: string; icon: typeof LayoutList }[] = [
   { id: 'overview',     label: 'Overview',     icon: LayoutList },
@@ -33,6 +37,7 @@ const TABS: { id: Tab; label: string; icon: typeof LayoutList }[] = [
   { id: 'tasks',        label: 'Tasks',        icon: CheckSquare },
   { id: 'appointments', label: 'Appointments', icon: CalendarCheck },
   { id: 'audit',        label: 'Audit',        icon: Shield },
+  { id: 'memory',       label: 'Memory',       icon: Brain },
 ];
 
 function fmtDate(d: string | null | undefined) {
@@ -52,6 +57,8 @@ export function ClientProfile({ leadId, onClose }: Props) {
   const queryClient = useQueryClient();
   const [followupOpen, setFollowupOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');
+  const { user: me } = useAuth();
+  const showMemory = MEMORY_ROLES.includes(String(me?.role || '').toUpperCase());
   const [converting, setConverting] = useState(false);
 
   useEffect(() => {
@@ -155,7 +162,7 @@ export function ClientProfile({ leadId, onClose }: Props) {
         {data && (
           <div className="bg-white border-b border-ink-border overflow-x-auto shrink-0">
             <div className="flex px-3">
-              {TABS.map((t) => {
+              {TABS.filter((t) => t.id !== 'memory' || showMemory).map((t) => {
                 const Icon = t.icon;
                 return (
                   <button
@@ -264,6 +271,7 @@ export function ClientProfile({ leadId, onClose }: Props) {
               {tab === 'tasks' && <ComingSoonTab label="Tasks" hint="Assign tasks to this lead from the Tasks module." />}
               {tab === 'appointments' && <ComingSoonTab label="Appointments" hint="Book an appointment from the Appointments module." />}
               {tab === 'audit' && <AuditTab data={data} />}
+              {tab === 'memory' && showMemory && leadId && <CustomerMemory leadId={leadId} />}
             </>
           )}
         </div>

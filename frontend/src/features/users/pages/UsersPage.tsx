@@ -8,6 +8,8 @@ import { CanDo } from '@/shared/permissions/CanDo';
 import { AccessDenied } from '@/shared/permissions/AccessDenied';
 import { SetPasswordButton } from '../components/SetPasswordModal';
 import { ImportantDatesButton } from '@/features/people/ImportantDates';
+import { TransferWorkModal } from '@/features/handover/TransferWorkModal';
+import { TRANSFER_ROLES } from '@/features/handover/handover';
 
 export default function UsersPage() {
   const { user } = useAuth();
@@ -15,6 +17,8 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
+  const [handover, setHandover] = useState<{ user: AppUser; deactivate: boolean } | null>(null);
+  const canHandover = TRANSFER_ROLES.includes(String(user?.role || '').toUpperCase());
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['users', search],
@@ -157,8 +161,19 @@ export default function UsersPage() {
 
                             <SetPasswordButton user={u} />
 
+                            {canHandover && (
+                              <button
+                                onClick={() => setHandover({ user: u, deactivate: false })}
+                                className="text-[12px] text-ink hover:text-brand hover:underline"
+                                title="Move this employee's leads, accounts, chats, follow-ups, tasks and appointments to someone else"
+                              >
+                                Transfer work
+                              </button>
+                            )}
                             <button
                               onClick={() => {
+                                // Admin/GM: offer the handover first, so nothing is left with a deactivated employee.
+                                if (canHandover && u.status === 'ACTIVE') { setHandover({ user: u, deactivate: true }); return; }
                                 if (confirm('Deactivate ' + u.name + '?')) {
                                   usersService.deactivate(u.id).then(() => {
                                     qc.invalidateQueries({ queryKey: ['users'] });
@@ -243,6 +258,14 @@ export default function UsersPage() {
         user={editingUser}
         onClose={() => setEditingUser(null)}
       />
+
+      {handover && (
+        <TransferWorkModal
+          user={handover.user}
+          deactivate={handover.deactivate}
+          onClose={() => { setHandover(null); qc.invalidateQueries({ queryKey: ['users'] }); }}
+        />
+      )}
     </div>
   );
 }
