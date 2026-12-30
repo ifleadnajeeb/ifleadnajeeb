@@ -16,7 +16,7 @@ const wrap = (fn: (req: AuthRequest) => Promise<any>) =>
 const Test = z.object({
   settings: z.any(),
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) })).min(1).max(40),
-  requirements: z.record(z.string().max(500)).optional(),
+  requirements: z.record(z.string().max(2000)).optional(),
 });
 
 router.get('/settings', wrap((req) => chatbotService.getSettings(req.user!)));

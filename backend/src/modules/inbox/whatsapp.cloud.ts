@@ -60,6 +60,28 @@ export function sendText(to: string, body: string) {
   return post({ to, type: 'text', text: { preview_url: false, body } });
 }
 
+/**
+ * Menu message with tap-able options (official interactive messages):
+ * up to 3 options with short titles become reply buttons, otherwise a list (up to 10 rows).
+ */
+export function sendInteractive(to: string, body: string, options: { id: string; title: string }[], button = 'Choose') {
+  const opts = options.slice(0, 10);
+  const text = body.slice(0, 1024) || '.';
+  if (opts.length <= 3 && opts.every((o) => o.title.length <= 20)) {
+    return post({
+      to, type: 'interactive',
+      interactive: { type: 'button', body: { text }, action: { buttons: opts.map((o) => ({ type: 'reply', reply: { id: o.id.slice(0, 256), title: o.title } })) } },
+    });
+  }
+  return post({
+    to, type: 'interactive',
+    interactive: {
+      type: 'list', body: { text },
+      action: { button: button.slice(0, 20), sections: [{ title: 'Options', rows: opts.map((o) => ({ id: o.id.slice(0, 200), title: o.title.slice(0, 24) })) }] },
+    },
+  });
+}
+
 /** Sends a Meta-approved template. bodyParams fill {{1}}, {{2}}… in the template body. */
 export function sendTemplate(to: string, name: string, language: string, bodyParams: string[] = []) {
   const template: any = { name, language: { code: language } };

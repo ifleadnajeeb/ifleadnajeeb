@@ -1,6 +1,7 @@
 /**
  * Pure chatbot helpers (no database / network), unit-tested in chatbot.logic.test.ts.
  */
+import { DEFAULT_MENU, MenuSettings, normalizeMenu } from './chatbot.menu.js';
 
 export const PROVIDERS = ['groq', 'openai', 'anthropic', 'gemini', 'custom'] as const;
 export type Provider = (typeof PROVIDERS)[number];
@@ -39,6 +40,8 @@ export interface ChatbotSettings {
   approvedPricing: string;
   services: ServiceCategory[];
   handover: HandoverRules;
+  /** WhatsApp button menu shown before the AI (see chatbot.menu.ts). */
+  menu: MenuSettings;
 }
 
 export const DEFAULT_SERVICES: ServiceCategory[] = [
@@ -96,6 +99,7 @@ export const DEFAULT_SETTINGS: ChatbotSettings = {
     onComplaint: true,
     message: 'Thank you! I have shared your details with our team. A team member will contact you shortly.',
   },
+  menu: DEFAULT_MENU,
 };
 
 const str = (v: unknown, max: number, fallback = '') => (typeof v === 'string' ? v.slice(0, max) : fallback);
@@ -141,6 +145,7 @@ export function normalizeSettings(raw: any): ChatbotSettings {
       onComplaint: h.onComplaint !== false,
       message: str(h.message, 1000, d.handover.message) || d.handover.message,
     },
+    menu: normalizeMenu(r.menu),
   };
 }
 
@@ -154,7 +159,7 @@ export function keywordHandover(text: string, keywords: string[]): string | null
   return null;
 }
 
-export function buildSystemPrompt(s: ChatbotSettings, ctx: { customerName?: string | null; knownService?: string | null; requirements?: Record<string, unknown> | null; isFirstReply: boolean }): string {
+export function buildSystemPrompt(s: ChatbotSettings, ctx: { customerName?: string | null; knownService?: string | null; requirements?: Record<string, unknown> | null; isFirstReply: boolean; menuLanguage?: 'en' | 'ml' | null }): string {
   const langs = [s.languages.english && 'English', s.languages.malayalam && 'Malayalam (Malayalam script)', s.languages.manglish && 'Manglish (Malayalam written in English letters)'].filter(Boolean).join(', ') || 'English';
   const services = s.services.filter((x) => x.active).map((x) =>
     `- ${x.name}${x.keywords.length ? ` (signals: ${x.keywords.join(', ')})` : ''}\n  Questions to cover: ${x.questions.map((q, i) => `${i + 1}) ${q}`).join(' ')}`).join('\n');
@@ -179,9 +184,9 @@ ${known}
 
 RULES:
 1. Identify which service the customer needs from their message, even if they use other words. If unclear, ask one short clarifying question.
-2. Ask the questions for that service ONE OR TWO AT A TIME, in a friendly, short WhatsApp style. Never ask something already answered above or earlier in the chat.
+2. Ask the questions for that service ONE OR TWO AT A TIME, in a friendly, short WhatsApp style. Never ask something already answered above or earlier in the chat. If the service has no questions listed, ask two or three short, sensible questions about the requirement (their business, what exactly they need, when).
 3. If the customer changes their requirement or service, accept it and update the answers.
-4. Reply in the customer's language. Allowed: ${langs}. If they write Manglish, reply in Manglish; if Malayalam script, reply in Malayalam script.
+4. Reply in the customer's language. Allowed: ${langs}. If they write Manglish, reply in Manglish; if Malayalam script, reply in Malayalam script.${ctx.menuLanguage === 'ml' ? ' The customer chose Malayalam in the menu: reply in Malayalam unless they write in another language.' : ctx.menuLanguage === 'en' ? ' The customer chose English in the menu.' : ''}
 5. Never invent company facts, portfolio, offers, discounts, prices or delivery dates. Never promise a timeline. If asked, say the team will confirm.
 6. ${s.handover.onPricing ? 'If the customer asks for a price or quotation not covered by APPROVED PRICING, set handover to true.' : 'If asked about prices not in APPROVED PRICING, say the team will share a quotation.'}
 7. ${s.handover.onComplaint ? 'If the customer is upset, complains, or asks for a person, set handover to true.' : 'If the customer asks for a person, set handover to true.'}

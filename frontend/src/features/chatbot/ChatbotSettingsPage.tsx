@@ -2,16 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bot, Save, KeyRound, BookOpen, ListChecks, Hand, FlaskConical, Plus, Trash2, ChevronDown, ChevronUp,
-  CheckCircle2, AlertTriangle, Lock, Send, RotateCcw, Languages, IndianRupee,
+  CheckCircle2, AlertTriangle, Lock, Send, RotateCcw, Languages, IndianRupee, MousePointerClick,
 } from 'lucide-react';
+import MenuEditor from './MenuEditor';
 import { useAuth } from '@/app/providers/auth-provider';
 import { cn } from '@/shared/utils/cn';
 import { toast } from '@/shared/utils/toast';
 import { chatbotService, ChatbotSettings, Provider, PROVIDER_LABEL, CHATBOT_ROLES, ServiceCategory, TestTurn, TestResult } from './chatbot';
 
-type Tab = 'general' | 'knowledge' | 'services' | 'handover' | 'test';
+type Tab = 'general' | 'menu' | 'knowledge' | 'services' | 'handover' | 'test';
 const TABS: { id: Tab; label: string; icon: typeof Bot }[] = [
   { id: 'general', label: 'General', icon: KeyRound },
+  { id: 'menu', label: 'WhatsApp menu', icon: MousePointerClick },
   { id: 'knowledge', label: 'Company knowledge', icon: BookOpen },
   { id: 'services', label: 'Services & questions', icon: ListChecks },
   { id: 'handover', label: 'Handover rules', icon: Hand },
@@ -56,6 +58,7 @@ export default function ChatbotSettingsPage() {
   const ro = !canEdit;
   const set = (patch: Partial<ChatbotSettings>) => setDraft((d) => ({ ...d!, ...patch }));
   const keyOk = providers[draft.provider];
+  const canRun = keyOk || draft.menu.enabled;
 
   const save = async () => {
     setSaving(true);
@@ -98,11 +101,11 @@ export default function ChatbotSettingsPage() {
         <div className="flex-1 min-w-0">
           <div className="font-semibold text-ink">{draft.enabled ? 'Chatbot is ON' : 'Chatbot is OFF'}</div>
           <div className="text-[13px] text-ink-muted">
-            {draft.enabled ? 'New WhatsApp chats are answered by AI until a person takes over.' : 'All WhatsApp chats are answered by your team.'}
-            {!keyOk && <span className="text-amber-700"> Add {keyNames[draft.provider]} on the server to use {PROVIDER_LABEL[draft.provider]}.</span>}
+            {draft.enabled ? (draft.menu.enabled ? 'New WhatsApp chats get the button menu, then the AI, until a person takes over.' : 'New WhatsApp chats are answered by AI until a person takes over.') : 'All WhatsApp chats are answered by your team.'}
+            {!keyOk && <span className="text-amber-700"> Add {keyNames[draft.provider]} on the server to use {PROVIDER_LABEL[draft.provider]}.{draft.menu.enabled ? ' Until then, after the menu the chat goes to your team.' : ''}</span>}
           </div>
         </div>
-        <Toggle on={draft.enabled} disabled={ro || (!draft.enabled && !keyOk)} onChange={(v) => set({ enabled: v })} />
+        <Toggle on={draft.enabled} disabled={ro || (!draft.enabled && !canRun)} onChange={(v) => set({ enabled: v })} />
       </div>
 
       <div className="flex gap-1 overflow-x-auto bg-ink-bg p-1 rounded-lg">
@@ -152,6 +155,8 @@ export default function ChatbotSettingsPage() {
           </div>
         </div>
       )}
+
+      {tab === 'menu' && <MenuEditor menu={draft.menu} ro={ro} onChange={(menu) => set({ menu })} />}
 
       {tab === 'knowledge' && (
         <div className="grid lg:grid-cols-2 gap-4">
@@ -264,15 +269,16 @@ function TestChat({ draft, keyOk, canTest }: { draft: ChatbotSettings; keyOk: bo
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [turns.length, busy]);
 
-  const send = async () => {
-    const t = text.trim();
+  const canType = keyOk || draft.menu.enabled;
+  const send = async (value?: string) => {
+    const t = (value ?? text).trim();
     if (!t || busy) return;
     const next = [...turns, { role: 'user' as const, content: t }];
-    setTurns(next); setText(''); setBusy(true);
+    setTurns(next); if (value === undefined) setText(''); setBusy(true);
     try {
       const r = await chatbotService.test(draft, next, answers);
       setLast(r);
-      if (r.reply) setTurns([...next, { role: 'assistant', content: r.reply }]);
+      if (r.reply) setTurns([...next, { role: 'assistant', content: r.menu ? r.menu.text : r.reply, menu: r.menu }]);
       if (r.answers) setAnswers((a) => ({ ...a, ...r.answers }));
     } catch (e) {
       setLast({ error: errMsg(e) });
@@ -293,7 +299,7 @@ function TestChat({ draft, keyOk, canTest }: { draft: ChatbotSettings; keyOk: bo
           {!turns.length && (
             <div className="text-center text-ink-muted text-[13px] py-8 space-y-2">
               <div>Type as a customer would. Try:</div>
-              {['I need an e-commerce website', 'Enikku shop-inu software venam', 'I want to promote my business', 'What is the price?'].map((x) => (
+              {(draft.menu.enabled ? ['Hi', 'Hello, I need some help'] : ['I need an e-commerce website', 'Enikku shop-inu software venam', 'I want to promote my business', 'What is the price?']).map((x) => (
                 <button key={x} onClick={() => setText(x)} className="block mx-auto text-brand hover:underline">"{x}"</button>
               ))}
             </div>
@@ -301,8 +307,19 @@ function TestChat({ draft, keyOk, canTest }: { draft: ChatbotSettings; keyOk: bo
           {turns.map((t, i) => (
             <div key={i} className={cn('flex', t.role === 'user' ? 'justify-start' : 'justify-end')}>
               <div className={cn('max-w-[78%] rounded-xl px-3 py-2 text-[14px] whitespace-pre-wrap shadow-sm', t.role === 'user' ? 'bg-white border border-ink-border/60' : 'bg-[#fde8ea]')}>
-                {t.role === 'assistant' && <div className="text-[10.5px] font-semibold text-brand flex items-center gap-1"><Bot className="w-3 h-3" />AI</div>}
+                {t.role === 'assistant' && <div className="text-[10.5px] font-semibold text-brand flex items-center gap-1"><Bot className="w-3 h-3" />{t.menu ? 'Menu' : 'AI'}</div>}
                 {t.content}
+                {t.menu && (
+                  <div className="mt-2 -mx-1 flex flex-col gap-1">
+                    {t.menu.options.map((o) => (
+                      <button key={o.id} disabled={busy || i !== turns.length - 1} onClick={() => send(o.title)}
+                        className="w-full bg-white/80 hover:bg-white border border-brand/20 rounded-lg px-3 py-1.5 text-[13.5px] text-[#0a7cff] font-medium text-center disabled:opacity-60 disabled:cursor-default">
+                        {o.title}
+                      </button>
+                    ))}
+                    <div className="text-[10.5px] text-ink-muted text-center">{t.menu.options.length <= 3 && t.menu.options.every((o) => o.title.length <= 20) ? 'Shown as reply buttons on WhatsApp' : `Shown as a list ("${t.menu.button}") on WhatsApp`}</div>
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -312,9 +329,9 @@ function TestChat({ draft, keyOk, canTest }: { draft: ChatbotSettings; keyOk: bo
           <div ref={endRef} />
         </div>
         <div className="border-t border-ink-border p-3 flex gap-2">
-          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} disabled={!keyOk}
-            placeholder={keyOk ? 'Type a customer message…' : 'Add an API key for this provider on the server to test'} className={input} />
-          <button disabled={busy || !keyOk || !text.trim()} onClick={send} className="h-10 px-4 rounded-md bg-brand text-white font-medium disabled:opacity-50 flex items-center gap-1.5"><Send className="w-4 h-4" />Send</button>
+          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} disabled={!canType}
+            placeholder={canType ? 'Type a customer message…' : 'Add an API key for this provider on the server to test'} className={input} />
+          <button disabled={busy || !canType || !text.trim()} onClick={() => send()} className="h-10 px-4 rounded-md bg-brand text-white font-medium disabled:opacity-50 flex items-center gap-1.5"><Send className="w-4 h-4" />Send</button>
         </div>
       </div>
       <div className={card}>
@@ -326,8 +343,8 @@ function TestChat({ draft, keyOk, canTest }: { draft: ChatbotSettings; keyOk: bo
           {last?.model && <div className="flex gap-2"><span className="text-ink-muted w-24 shrink-0">Model</span><span className="text-ink">{last.model}</span></div>}
         </div>
         <h3 className="font-semibold text-ink mt-5 mb-2">Answers saved to the CRM</h3>
-        {Object.keys(answers).length ? (
-          <div className="text-[13px] space-y-1.5">{Object.entries(answers).map(([k, v]) => <div key={k} className="flex gap-2"><span className="text-ink-muted w-24 shrink-0 break-words">{k}</span><span className="text-ink break-words min-w-0">{v}</span></div>)}</div>
+        {Object.keys(answers).some((k) => !k.startsWith('_')) ? (
+          <div className="text-[13px] space-y-1.5">{Object.entries(answers).filter(([k]) => !k.startsWith('_')).map(([k, v]) => <div key={k} className="flex gap-2"><span className="text-ink-muted w-24 shrink-0 break-words">{k}</span><span className="text-ink break-words min-w-0">{v}</span></div>)}</div>
         ) : <p className="text-[13px] text-ink-muted">Nothing yet.</p>}
         {!keyOk && <p className="mt-4 text-[12.5px] text-amber-700 flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0" />This provider has no API key on the server yet.</p>}
       </div>
