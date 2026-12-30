@@ -35,6 +35,13 @@ export default function ConfigPage() {
   const [saving, setSaving] = useState(false);
 
   const tab = CONFIG_TABS.find((t) => t.id === activeTab)!;
+  // Same rule as the server: Admin (or a role given Settings rights) edits every list;
+  // GM and Sales Head can add and rename Services.
+  const perms: string[] = (user as any)?.permissions ?? [];
+  const role = String(user?.role || '').toUpperCase();
+  const can = (action: 'create' | 'update' | 'delete') =>
+    isAdmin || perms.includes('settings:' + action) || perms.includes('settings:*') ||
+    (activeTab === 'service' && action !== 'delete' && ['BDM', 'SALES_HEAD'].includes(role));
 
   const load = (type: ConfigType) => {
     setLoading(true);
@@ -181,12 +188,12 @@ export default function ConfigPage() {
           <h2 className="text-lg font-semibold text-ink">
             {tab.label.replace('Lead ', '')}
           </h2>
-          <button
+          {can('create') && <button
             onClick={openAdd}
             className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-ink text-white text-[13px] font-medium hover:bg-ink/90"
           >
             <Plus className="w-4 h-4" /> {tab.addLabel}
-          </button>
+          </button>}
         </div>
 
         {error && (
@@ -222,7 +229,7 @@ export default function ConfigPage() {
                   colSpan={tab.hasColor ? 3 : 2}
                   className="px-5 py-8 text-center text-ink-muted"
                 >
-                  Nothing here yet. Click "{tab.addLabel}".
+                  Nothing here yet.{can('create') ? ` Click "${tab.addLabel}".` : ''}
                 </td>
               </tr>
             )}
@@ -242,20 +249,21 @@ export default function ConfigPage() {
                   )}
                   <td className="px-5 py-3">
                     <div className="flex items-center justify-center gap-3">
-                      <button
+                      {can('update') && <button
                         onClick={() => openEdit(item)}
                         className="text-ink-muted hover:text-ink"
                         aria-label="Edit"
                       >
                         <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
+                      </button>}
+                      {can('delete') && <button
                         onClick={() => remove(item)}
                         className="text-ink-muted hover:text-danger"
                         aria-label="Delete"
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </button>}
+                      {!can('update') && !can('delete') && <span className="text-[12px] text-ink-muted">—</span>}
                     </div>
                   </td>
                 </tr>
